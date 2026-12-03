@@ -325,17 +325,31 @@ const RecordCalendar = ({
     return map;
   }, [visible]);
 
-  /* value -> how many of the visible records are at it. */
+  /**
+   * value -> how many of the records on this month's grid are at it.
+   *
+   * The legend sits directly under "December 2026" and used to tally every
+   * record the caller had ever loaded, so it disagreed with the squares
+   * beneath it and with whatever the page showed above it, and it did not
+   * move when the month did. A record belongs to the month when one of its
+   * dates falls in it, which is the same test byDate applies to place it on
+   * a day, so the legend and the grid now count the same things.
+   */
   const counts = useMemo(() => {
     const a = api.current;
+    const monthKey = cursor.format("YYYY-MM");
     const out = new Map();
     visible.forEach((r) => {
+      const onThisMonth = (a.getDates(r) || []).some(
+        (d) => String(d || "").slice(0, 7) === monthKey
+      );
+      if (!onThisMonth) return;
       const k = a.stageOf(r);
       out.set(k, (out.get(k) || 0) + 1);
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, stageList, stageOf]);
+  }, [visible, cursor, stageList, stageOf]);
 
   /* Six-week grid starting on the Sunday of the week the 1st falls in. */
   const weeks = useMemo(() => {

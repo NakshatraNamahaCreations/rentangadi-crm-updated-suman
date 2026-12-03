@@ -276,11 +276,15 @@ const AddNewEnquiry = () => {
         setDismantleTimeSlot("");
         setDismantleSlots([]);
         setAvailableDeliverySlots([]);
+        /* No reload here. The caller sends the user to the enquiry list the
+           moment this returns, and that screen fetches on mount - so the new
+           enquiry is on it either way. The reload this used to do fired a
+           second later, after the navigation had already happened, and threw
+           the whole app away and rebuilt it: the sidebar, the fonts, every
+           bundle, and a second fetch of every list. That is the blank second
+           people saw after saving. The form state is cleared above, which is
+           all the reload was really being used for. */
         toast.success("Enquiry Created Successfully");
-
-        setTimeout(() => {
-          window.location.reload();
-        }, 1000);
       }
     } catch (error) {
       console.error("error: ", error);

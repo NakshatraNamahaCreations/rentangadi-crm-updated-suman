@@ -44,6 +44,7 @@ import axios from "axios";
 import { toast } from "react-hot-toast";
 import moment from "moment";
 import PendingQuotationsModal from "../../components/PendingQuotationsModal";
+import BlockedOrdersModal from "../../components/BlockedOrdersModal";
 import BusyButton from "../../components/BusyButton";
 
 const EnquiryDetails = () => {
@@ -67,6 +68,10 @@ const EnquiryDetails = () => {
   /* One entry per product picked in the Add Product dialog. Several can be
      added at once, each with its own quantity: { productId, product, qty } */
   const [addRows, setAddRows] = useState([]);
+  /* The product being set up right now: chosen, its quantity being typed.
+     Separate from addRows, which is the queue behind it, so one product can
+     be added without ever touching that queue. */
+  const [pick, setPick] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [addLoading, setAddLoading] = useState(false);
@@ -79,6 +84,7 @@ const EnquiryDetails = () => {
   const [inventoryLoading, setInventoryLoading] = useState(false);
   /* The stock row whose quotation breakdown is open, or null. */
   const [underQuotationsRow, setUnderQuotationsRow] = useState(null);
+  const [blockedOrdersRow, setBlockedOrdersRow] = useState(null);
   /* The inventory card is further down the same page now, so "Check
      inventory" scrolls to it instead of switching to a tab. */
   const inventoryRef = useRef(null);
@@ -400,42 +406,55 @@ const EnquiryDetails = () => {
   const handleShowAdd = () => {
     setShowAdd(true);
     setAddRows([]);
+    setPick(null);
   };
 
   const handleCloseAdd = () => {
     setShowAdd(false);
     setAddRows([]);
+    setPick(null);
   };
 
   /**
-   * The dialog's product picker. Rows already set up keep their quantity,
-   * so adding a fourth product does not reset the three before it.
+   * The dialog's product picker - one product at a time.
+   *
+   * Picking used to mean ticking any number of products in a menu that then
+   * covered the table underneath, so what had been chosen and what stock it
+   * had were never on screen together. Now choosing one puts it straight
+   * below with its stock and its quantity in view.
    *
    * Stock here is the product's own figure rather than availability over a
-   * date range: an enquiry has no confirmed dates to reserve against yet,
-   * which is what the single-product version did too.
+   * date range: an enquiry has no confirmed dates to reserve against yet.
+   * Nothing is fetched, so unlike the quotation and order dialogs there is
+   * no waiting and no spinner.
    */
-  const handleProductsSelect = (selectedOptions) => {
-    const pickedIds = (selectedOptions || []).map((o) => String(o.value));
-
-    setAddRows((prev) => {
-      const byId = {};
-      prev
-        .filter((r) => pickedIds.includes(String(r.productId)))
-        .forEach((r) => {
-          byId[String(r.productId)] = r;
-        });
-
-      return pickedIds.map(
-        (id) =>
-          byId[id] || {
-            productId: id,
-            product:
-              allProducts.find((p) => String(p._id) === String(id)) || null,
-            qty: 1,
-          }
-      );
+  const handleProductPick = (option) => {
+    if (!option) {
+      setPick(null);
+      return;
+    }
+    const id = String(option.value);
+    setPick({
+      productId: id,
+      product: allProducts.find((p) => String(p._id) === String(id)) || null,
+      qty: 1,
     });
+  };
+
+  const setPickQty = (value) =>
+    setPick((prev) => {
+      if (!prev) return prev;
+      const raw = String(value).replace(/^0+/, "");
+      if (raw === "") return { ...prev, qty: "" };
+      return { ...prev, qty: Math.max(1, Number(raw) || 1) };
+    });
+
+  /* Moves the pick into the queue so a second product can be chosen. Only
+     needed for the second one onwards; Add saves the pick on its own. */
+  const commitPick = () => {
+    if (!pick || !pickReady(pick)) return;
+    setAddRows((prev) => [...prev, pick]);
+    setPick(null);
   };
 
   const setRowQty = (productId, value) => {
@@ -458,27 +477,48 @@ const EnquiryDetails = () => {
   const stockOf = (row) => Number(row?.product?.ProductStock) || 0;
   const lineTotalOf = (row) => (Number(row?.qty) || 0) * priceOf(row);
 
-  const addRowsReady =
-    addRows.length > 0 && addRows.every((r) => Number(r.qty) >= 1);
+  /* An enquiry reserves nothing, so a row is ready as soon as it names a
+     product and carries a quantity of at least one. */
+  const pickReady = (row) => Boolean(row && row.product) && Number(row.qty) >= 1;
+
   const addRowsTotal = addRows.reduce((sum, r) => sum + lineTotalOf(r), 0);
 
+  /* Save the queue plus whatever is still sitting in the picker. Adding one
+     product - which is nearly every time - is then pick it, type the
+     quantity, press Add; nobody has to work out that "Add to list" comes
+     first. */
+  const rowsToSave = pick && pickReady(pick) ? [...addRows, pick] : addRows;
+  const saveReady = rowsToSave.length > 0 && rowsToSave.every(pickReady);
+
   // ✅ Modal options: filter out already-added ones
+  /* Already on the enquiry, or already waiting in the list below - either
+     way it is not something to pick again, so it is not offered. That is
+     what makes "add one at a time" safe: the same product cannot arrive
+     twice. */
   const availableToAdd = allProducts.filter(
     (p) =>
       !(enquiry?.products || []).some(
         (ep) => String(ep.productId || ep._id) === String(p._id)
-      )
+      ) && !addRows.some((r) => String(r.productId) === String(p._id))
   );
 
 
-  const handleAddProduct = async () => {
+  /**
+   * @param {Array} [rowsArg] which rows to save. Passed in so a product still
+   *   sitting in the picker - chosen, quantity set, but not yet pushed into
+   *   the list with "Add to list" - is saved too. Pressing Add with something
+   *   visibly selected and having it quietly ignored is exactly the confusion
+   *   this dialog was reported for.
+   */
+  const handleAddProduct = async (rowsArg) => {
     try {
-      if (!addRows.length || !addRowsReady) return;
+      const rows = Array.isArray(rowsArg) && rowsArg.length ? rowsArg : addRows;
+      if (!rows.length || !rows.every(pickReady)) return;
 
       /* Every picked product folded in one after another, so a product
          already on the enquiry has its quantity added to rather than being
          listed twice - which is what the single-product version did. */
-      const updatedProducts = addRows.reduce((list, row) => {
+      const updatedProducts = rows.reduce((list, row) => {
         const qty = Math.max(1, Number(row.qty) || 1);
         const id = String(row.product._id);
         const at = list.findIndex((p) => String(p.productId) === id);
@@ -549,6 +589,7 @@ const EnquiryDetails = () => {
         );
         setShowAdd(false);
         setAddRows([]);
+        setPick(null);
       } else {
         toast.error(
           addRows.length === 1
@@ -625,7 +666,11 @@ const EnquiryDetails = () => {
       const response = await axios(config);
       if (response.status === 200) {
         toast.success("Quotation Created Successfully");
-        window.location.reload();
+        /* Re-read this enquiry instead of reloading the browser. It now has a
+           quotation behind it, so its stage and its Under Quotation table both
+           change - and setting `enquiry` is what re-runs the inventory fetch,
+           so one call refreshes everything on the screen. */
+        await fetchEnquiry();
       }
     } catch (error) {
       console.error("Error creating quotation:", error);
@@ -1106,13 +1151,14 @@ const EnquiryDetails = () => {
                       <th>Product</th>
                       <th style={{ width: 90 }}>Icon</th>
                       <th style={{ width: 160 }}>Available Stock</th>
+                      <th style={{ width: 160 }}>Blocked</th>
                       <th style={{ width: 160 }}>Under Quotations</th>
                     </tr>
                   </thead>
                   <tbody>
                     {inventoryRows?.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="text-center text-muted">
+                        <td colSpan={6} className="text-center text-muted">
                           No inventory data found.
                         </td>
                       </tr>
@@ -1168,6 +1214,20 @@ const EnquiryDetails = () => {
                               <span>
                                 {row.availableStock}
                               </span>
+                            </td>
+                            <td>
+                              {Number(row.reservedStock) > 0 ? (
+                                <button
+                                  type="button"
+                                  className="uq-link"
+                                  title="See which orders are holding this product"
+                                  onClick={() => setBlockedOrdersRow(row)}
+                                >
+                                  {row.reservedStock}
+                                </button>
+                              ) : (
+                                <span className="uq-plain">0</span>
+                              )}
                             </td>
                             <td
                               style={
@@ -1396,18 +1456,20 @@ const EnquiryDetails = () => {
             <Form.Group className="mb-3" controlId="addProductSelect">
               <Form.Label>Product Name</Form.Label>
               <Select
-                isMulti
                 options={availableToAdd?.map((p) => ({
                   value: String(p._id),
                   label: p.ProductName,
                 }))}
-                value={addRows.map((r) => ({
-                  value: String(r.productId),
-                  label: r.product?.ProductName || r.productId,
-                }))}
-                onChange={handleProductsSelect}
+                value={
+                  pick
+                    ? {
+                        value: String(pick.productId),
+                        label: pick.product?.ProductName || pick.productId,
+                      }
+                    : null
+                }
+                onChange={handleProductPick}
                 isClearable
-                closeMenuOnSelect={false}
                 placeholder="Search products..."
                 menuPortalTarget={
                   typeof document !== "undefined" ? document.body : null
@@ -1417,10 +1479,74 @@ const EnquiryDetails = () => {
                 }}
               />
               <Form.Text muted>
-                Pick as many as you need; each one gets its own quantity
-                below.
+                One product at a time. Set how many, then add it.
               </Form.Text>
             </Form.Group>
+
+            {/* The chosen product, its stock and its quantity - all in view
+                at once, which is what the multi-select menu used to cover
+                up. */}
+            {pick ? (
+              <div className="qa-pick">
+                <div className="qa-pick__name">
+                  {pick.product?.ProductName || "Product"}
+                </div>
+
+                <div className="qa-pick__grid">
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Stock</span>
+                    <strong>{stockOf(pick)}</strong>
+                  </div>
+
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Quantity</span>
+                    <Form.Control
+                      type="number"
+                      min={1}
+                      value={pick.qty}
+                      onChange={(e) => setPickQty(e.target.value)}
+                      size="sm"
+                      className="qa-pick__qty"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Price each</span>
+                    <strong>&#8377;{priceOf(pick)}</strong>
+                  </div>
+
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Line total</span>
+                    <strong>&#8377;{lineTotalOf(pick)}</strong>
+                  </div>
+                </div>
+
+                {/* An enquiry reserves nothing, so asking for more than the
+                    catalogue holds is allowed - but it is worth saying, since
+                    the quotation after it will not be able to. */}
+                {Number(pick.qty) > stockOf(pick) ? (
+                  <div className="qa-pick__warn">
+                    Only {stockOf(pick)} in the catalogue. The enquiry can ask
+                    for more, but the quotation will need the stock to exist.
+                  </div>
+                ) : null}
+
+                <div className="qa-pick__act">
+                  <Button
+                    variant="outline-primary"
+                    size="sm"
+                    disabled={!pickReady(pick)}
+                    onClick={commitPick}
+                  >
+                    Add to list
+                  </Button>
+                  <span className="qa-pick__note">
+                    Or press <strong>Add</strong> below to save just this one.
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
             {addRows.length ? (
               <div className="qa-picked">
@@ -1486,7 +1612,8 @@ const EnquiryDetails = () => {
 
                 <div className="qa-picked__foot">
                   <span>
-                    {addRows.length} {addRows.length === 1 ? "product" : "products"} selected
+                    {addRows.length}{" "}
+                    {addRows.length === 1 ? "product" : "products"} on the list
                   </span>
                   <span className="qa-picked__sum">
                     &#8377;{addRowsTotal}
@@ -1500,13 +1627,13 @@ const EnquiryDetails = () => {
           <BusyButton
             variant="primary"
             size="sm"
-            disabled={!addRowsReady || addLoading}
-            onClick={handleAddProduct}
+            disabled={!saveReady || addLoading}
+            onClick={() => handleAddProduct(rowsToSave)}
           >
             {addLoading
               ? "Adding..."
-              : addRows.length > 1
-                ? `Add ${addRows.length} products`
+              : rowsToSave.length > 1
+                ? "Add " + rowsToSave.length + " products"
                 : "Add"}
           </BusyButton>
           <Button variant="secondary" size="sm" onClick={handleCloseAdd}>
@@ -1665,6 +1792,13 @@ const EnquiryDetails = () => {
         show={!!underQuotationsRow}
         onHide={() => setUnderQuotationsRow(null)}
         row={underQuotationsRow}
+        startDate={enquiry?.enquiryDate}
+        endDate={enquiry?.endDate}
+      />
+      <BlockedOrdersModal
+        show={!!blockedOrdersRow}
+        onHide={() => setBlockedOrdersRow(null)}
+        row={blockedOrdersRow}
         startDate={enquiry?.enquiryDate}
         endDate={enquiry?.endDate}
       />

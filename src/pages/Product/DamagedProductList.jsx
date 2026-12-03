@@ -42,6 +42,9 @@ const DamagedProductList = () => {
   const [damagedCount, setDamagedCount] = useState(0);
   const [lostCount, setLostCount] = useState(0);
   const [repairDescription, setRepairDescription] = useState("");
+  /* When the units under repair are expected back, as YYYY-MM-DD for the
+     date input. Empty means nobody has said yet. */
+  const [readyDate, setReadyDate] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -88,6 +91,7 @@ const DamagedProductList = () => {
       setDamagedCount(Number(product?.repairCount || 0));
       setLostCount(Number(product?.lostCount || 0));
       setRepairDescription(product?.repairDescription || "");
+      setReadyDate(toDateInput(product?.repairReadyDate));
     } else {
       setSelectedAddProduct(null);
       setDamagedCount(0);
@@ -113,6 +117,9 @@ const DamagedProductList = () => {
         repairCount: repair,
         lostCount: lost,
         repairDescription: repairDescription?.trim() || "",
+        /* Sent even when blank - an empty string is how the date is taken
+           back off a product that no longer has an expected return. */
+        repairReadyDate: repair > 0 ? readyDate : "",
       });
 
       if (response.status === 200) {
@@ -156,6 +163,10 @@ const DamagedProductList = () => {
     setRepairedBack(0);
     setFoundBack(0);
   };
+
+  /* Shown in the Return dialog so the date the repair was promised for is
+     in front of whoever is deciding whether it really came back. */
+  const returnStatus = returnFor ? repairStatus(returnFor) : null;
 
   const handleReturn = async () => {
     if (!returnFor) return;
@@ -209,6 +220,7 @@ const DamagedProductList = () => {
     setDamagedCount(0);
     setLostCount(0);
     setRepairDescription("");
+    setReadyDate("");
   };
 
   const filteredDamaged = useMemo(() => {
@@ -230,6 +242,25 @@ const DamagedProductList = () => {
         if (statusFilter === "lost" && !(lost > 0 && repair === 0)) return false;
         if (statusFilter === "repair" && !(repair > 0 && lost === 0)) return false;
         if (statusFilter === "both" && !(lost > 0 && repair > 0)) return false;
+
+        /* The three date filters. A product with nothing under repair has no
+           repair status at all, so it is never one of these. */
+        if (
+          statusFilter === "overdue" ||
+          statusFilter === "duesoon" ||
+          statusFilter === "nodate"
+        ) {
+          const st = repairStatus(p);
+          if (!st) return false;
+          if (statusFilter === "overdue" && !(st.days !== null && st.days < 0))
+            return false;
+          if (
+            statusFilter === "duesoon" &&
+            !(st.days !== null && (st.days === 0 || st.days === 1))
+          )
+            return false;
+          if (statusFilter === "nodate" && st.days !== null) return false;
+        }
       }
 
       return true;
@@ -265,6 +296,8 @@ const DamagedProductList = () => {
         // "Stock Available": safeNum(p.StockAvailable),
         "Lost": safeNum(p.lostCount),
         "To Repair": safeNum(p.repairCount),
+        "Ready By": dmyFrom(p.repairReadyDate),
+        "Repair Status": (repairStatus(p) || {}).label || "",
         "Price": safeNum(p.ProductPrice),
         "Description": p.repairDescription || "",
         // "Category": p.ProductCategory || "",
@@ -283,6 +316,8 @@ const DamagedProductList = () => {
         // { wch: 16 },
         { wch: 8 },
         { wch: 10 },
+        { wch: 12 },
+        { wch: 18 },
         { wch: 10 },
         { wch: 40 },
         // { wch: 18 },
@@ -347,6 +382,59 @@ const DamagedProductList = () => {
       tone: "violet",
     },
   ];
+
+  /* A stored date as YYYY-MM-DD, which is what <input type="date"> wants. */
+  const toDateInput = (value) => {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    /* Built from the local parts, not toISOString, which shifts the day
+       backwards for anyone east of UTC - here, every time. */
+    const pad = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  };
+
+  const dmyFrom = (value) => {
+    const iso = toDateInput(value);
+    if (!iso) return "";
+    const [y, m, d] = iso.split("-");
+    return d + "-" + m + "-" + y;
+  };
+
+  /* Midnight today, so "due today" stays true all day rather than becoming
+     overdue the moment the clock moves past the stored time. */
+  const startOfToday = () => {
+    const t = new Date();
+    t.setHours(0, 0, 0, 0);
+    return t;
+  };
+
+  /**
+   * How a product's repair is doing against its ready-by date.
+   *
+   * Only about repairs - a written-off unit is not coming back, so a date
+   * on it would mean nothing. Returns null when there is nothing to say.
+   */
+  const repairStatus = (p) => {
+    const repair = safeNum(p.repairCount);
+    if (repair < 1) return null;
+
+    const iso = toDateInput(p.repairReadyDate);
+    if (!iso) return { cls: "is-slate", label: "No date set", days: null };
+
+    const due = new Date(iso + "T00:00:00");
+    const days = Math.round((due - startOfToday()) / 86400000);
+
+    if (days < 0)
+      return {
+        cls: "is-red",
+        label: "Overdue by " + Math.abs(days) + (Math.abs(days) === 1 ? " day" : " days"),
+        days,
+      };
+    if (days === 0) return { cls: "is-amber", label: "Due today", days };
+    if (days === 1) return { cls: "is-amber", label: "Due tomorrow", days };
+    return { cls: "is-green", label: "In " + days + " days", days };
+  };
 
   const rowTone = (p) => {
     const lost = safeNum(p.lostCount);
@@ -428,6 +516,9 @@ const DamagedProductList = () => {
             <option value="repair">To repair</option>
             <option value="lost">Lost</option>
             <option value="both">Lost &amp; repair</option>
+            <option value="overdue">Repair overdue</option>
+            <option value="duesoon">Due today or tomorrow</option>
+            <option value="nodate">Repair with no date</option>
           </Form.Select>
         </Card.Body>
       </Card>
@@ -445,6 +536,7 @@ const DamagedProductList = () => {
                 <th className="text-end">To Repair</th>
                 <th className="text-end">Price</th>
                 <th>Condition</th>
+                <th style={{ width: 170 }}>Ready by</th>
                 <th>Description</th>
                 <th style={{ width: 110 }} className="text-end">
                   Action
@@ -455,13 +547,13 @@ const DamagedProductList = () => {
             <tbody>
               {loadingList ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-5">
+                  <td colSpan={10} className="text-center py-5">
                     <Spinner animation="border" size="sm" /> Loading...
                   </td>
                 </tr>
               ) : currentPageItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-5 eq-none">
+                  <td colSpan={10} className="text-center py-5 eq-none">
                     {searchTerm || statusFilter !== "all"
                       ? "No products match this filter."
                       : "No damaged or lost products recorded."}
@@ -470,6 +562,7 @@ const DamagedProductList = () => {
               ) : (
                 currentPageItems.map((p, idx) => {
                   const tone = rowTone(p);
+                  const status = repairStatus(p);
                   const lost = safeNum(p.lostCount);
                   const repair = safeNum(p.repairCount);
                   return (
@@ -504,6 +597,23 @@ const DamagedProductList = () => {
 
                       <td>
                         <span className={`rt-pill ${tone.cls}`}>{tone.label}</span>
+                      </td>
+
+                      <td className="dmg-ready">
+                        {status ? (
+                          <>
+                            {status.days !== null ? (
+                              <span className="dmg-ready__date">
+                                {dmyFrom(p.repairReadyDate)}
+                              </span>
+                            ) : null}
+                            <span className={`rt-pill ${status.cls}`}>
+                              {status.label}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="eq-sub">—</span>
+                        )}
                       </td>
 
                       <td className="dmg-desc">
@@ -687,6 +797,43 @@ const DamagedProductList = () => {
                     </Form.Group>
                   </Col>
                 </Row>
+
+                {/* Only for repairs. A written-off unit is not coming back,
+                    so a date on it would mean nothing. */}
+                {damagedCount > 0 ? (
+                  <Row>
+                    <Col xs={12}>
+                      <Form.Group className="mb-1">
+                        <Form.Label>Repair ready by</Form.Label>
+                        <Form.Control
+                          type="date"
+                          value={readyDate}
+                          /* Today, so a new repair cannot be dated into the
+                             past by accident - except where the product
+                             already carries an older date, which an overdue
+                             repair does, and that must stay selectable. */
+                          min={
+                            readyDate && readyDate < toDateInput(new Date())
+                              ? readyDate
+                              : toDateInput(new Date())
+                          }
+                          onChange={(e) => setReadyDate(e.target.value)}
+                        />
+                        <Form.Text className="text-muted">
+                          {readyDate
+                            ? "The " +
+                              damagedCount +
+                              " unit(s) are expected back on " +
+                              dmyFrom(readyDate) +
+                              ". The list will flag it when that day comes - " +
+                              "stock only moves when you press Return."
+                            : "Optional. Set it and the list shows how long " +
+                              "is left, and turns red once it is overdue."}
+                        </Form.Text>
+                      </Form.Group>
+                    </Col>
+                  </Row>
+                ) : null}
               </>
             )}
           </Form>
@@ -722,12 +869,24 @@ const DamagedProductList = () => {
         <Modal.Body>
           {returnFor ? (
             <>
-              <p className="mb-3" style={{ fontSize: 14 }}>
+              <p className="mb-2" style={{ fontSize: 14 }}>
                 <strong>{returnFor.ProductName}</strong>{" "}
                 <span className="text-muted">
                   &middot; {safeNum(returnFor.ProductStock)} in stock now
                 </span>
               </p>
+
+              {/* The date the repair was promised for, in front of whoever
+                  is deciding whether it really came back. */}
+              {returnStatus && returnStatus.days !== null ? (
+                <p className="mb-3" style={{ fontSize: 13 }}>
+                  <span className="text-muted">Repair was due </span>
+                  <strong>{dmyFrom(returnFor.repairReadyDate)}</strong>{" "}
+                  <span className={`rt-pill ${returnStatus.cls}`}>
+                    {returnStatus.label}
+                  </span>
+                </p>
+              ) : null}
 
               <Row className="g-3">
                 <Col xs={12} md={6}>

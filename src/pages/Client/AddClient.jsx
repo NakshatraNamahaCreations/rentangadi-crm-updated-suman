@@ -35,11 +35,15 @@ const AddClient = () => {
   // const [clientPhoneErrors, setClientPhoneErrors] = useState("");
 
   const navigate = useNavigate();
+  /* No email and no address. Both were optional and neither was checked
+     against anything - clients sign in with their phone number, and nothing
+     on the system posts to them - so the two boxes only added something to
+     get wrong on the way to a client record. Clients already recorded with
+     either keep it: nothing stored is touched, and the Clients screen still
+     shows and edits the address. */
   const [client, setClient] = useState({
     companyName: "",
     contactPersonNumber: "",
-    email: "",
-    address: "",
     username: "",
     password: "",
   });
@@ -127,8 +131,6 @@ const AddClient = () => {
       phoneNumber: client.contactPersonNumber,
       clientUsername: client.username,
       clientPassword: client.password,
-      email: client.email,
-      address: client.address,
       // executives: executives.map((exec) => ({
       //   name: exec.name,
       //   phoneNumber: exec.phone,
@@ -145,8 +147,6 @@ const AddClient = () => {
         setClient({
           companyName: "",
           contactPersonNumber: "",
-          email: "",
-          address: "",
         });
         setExecutives([{ name: "", phone: "" }]);
         setTimeout(() => {
@@ -277,17 +277,6 @@ const AddClient = () => {
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <Form.Label>📧 Email</Form.Label>
-              <Form.Control
-                type="email"
-                name="email"
-                value={client.email}
-                onChange={handleClientChange}
-                className="rounded-3 shadow-sm"
-              />
-            </Form.Group>
-
-            <Form.Group className="mb-3">
               <Form.Label> Password *</Form.Label>
               <Form.Control
                 type="text"
@@ -296,19 +285,6 @@ const AddClient = () => {
                 onChange={handleClientChange}
                 required
                 className="rounded-3 shadow-sm mt-2"
-              />
-            </Form.Group>
-
-            <Form.Group className="mb-4">
-              <Form.Label>🏠 Address </Form.Label>
-              <Form.Control
-                as="textarea"
-                rows={2}
-                name="address"
-                value={client.address}
-                onChange={handleClientChange}
-                // required
-                className="rounded-3 shadow-sm"
               />
             </Form.Group>
 

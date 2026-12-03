@@ -16,6 +16,7 @@ import axios from "axios";
 import { ApiURL, ImageApiURL } from "../../api";
 import Select from "react-select";
 import PendingQuotationsModal from "../../components/PendingQuotationsModal";
+import BlockedOrdersModal from "../../components/BlockedOrdersModal";
 import moment from "moment";
 import {
   FaEdit,
@@ -64,6 +65,10 @@ const QuotationDetails = () => {
   const navigate = useNavigate();
 
   const [quotation, setQuotation] = useState(null);
+  /* Bumped after a write to pull this quotation again. It replaces a
+     window.location.reload(), which threw the whole app away - sidebar,
+     bundles, every list - to refresh one screen. */
+  const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
@@ -80,6 +85,13 @@ const QuotationDetails = () => {
      added at once, and each carries its own availability and quantity:
      { productId, product, availableStock, qty, loading } */
   const [addRows, setAddRows] = useState([]);
+
+  /* The one product being chosen right now, before it joins the list above.
+     The picker used to be a multi-select: choosing opened a menu that covered
+     the very table showing what had been chosen and at what quantity, so you
+     could not see what you were building. One at a time, with its stock and
+     its quantity in front of you, then "Add to list". */
+  const [pick, setPick] = useState(null);
   const [addLoading, setAddLoading] = useState(false);
   const [getPayment, setGetPayment] = useState("");
   const [editIdx, setEditIdx] = useState(null);
@@ -89,6 +101,14 @@ const QuotationDetails = () => {
   const [editPrice, setEditPrice] = useState(0);
   const [productDates, setProductDates] = useState({});
   const [items, setItems] = useState([]);
+  /* productIds ticked in the table, for deleting several in one go. */
+  const [selectedItems, setSelectedItems] = useState([]);
+  /* Saving is not loading. `loading` replaces the whole screen with a
+     spinner, which is right for the first read and wrong for a save: the
+     quotation is already on screen, the row has already gone or changed,
+     and blanking all of it is what made deleting a product feel slow when
+     the work itself takes well under a second. */
+  const [saving, setSaving] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editDiscount, setEditDiscount] = useState(false);
   const [editManPower, setEditManPower] = useState(false);
@@ -122,6 +142,7 @@ const QuotationDetails = () => {
   const [orderState, setOrderState] = useState(null);
   /* The stock row whose quotation breakdown is open, or null. */
   const [underQuotationsRow, setUnderQuotationsRow] = useState(null);
+  const [blockedOrdersRow, setBlockedOrdersRow] = useState(null);
 
   const [productIcons, setProductIcons] = useState([]);
 
@@ -244,7 +265,7 @@ const QuotationDetails = () => {
   useEffect(() => {
     if (quotation) fetchOrderState(quotation);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotation?.quoteId, quotation?.clientId]);
+  }, [quotation?.quoteId, quotation?.clientId, refreshKey]);
 
   useEffect(() => {
     const fetchQuotation = async () => {
@@ -263,7 +284,7 @@ const QuotationDetails = () => {
       setLoading(false);
     };
     fetchQuotation();
-  }, [id]);
+  }, [id, refreshKey]);
 
   useEffect(() => {
     if (quotation) {
@@ -689,7 +710,9 @@ const QuotationDetails = () => {
       // Check if the response is successful
       if (response.status === 201) {
         toast.success("Order created successfully");
-        window.location.reload()
+        /* Pull this quotation and its order state again rather than reloading
+           the browser: the screen has to show that an order now exists. */
+        setRefreshKey((k) => k + 1);
         console.log("Order created successfully:", response.data.response);
         // Optionally, update the state or show a success message
         // Example: setOrderDetails(response.data);
@@ -867,11 +890,13 @@ const QuotationDetails = () => {
   const handleShowAdd = () => {
     setShowAdd(true);
     setAddRows([]);
+    setPick(null);
   };
 
   const handleCloseAdd = () => {
     setShowAdd(false);
     setAddRows([]);
+    setPick(null);
   };
 
   const addedProductIds = quotation?.slots
@@ -880,8 +905,13 @@ const QuotationDetails = () => {
     )
     : [];
 
+  /* Already on the quotation, or already waiting in the list below - either
+     way it is not something to pick again, so it is not offered. That is what
+     makes "add one at a time" safe: the same product cannot arrive twice. */
   const availableToAdd = allProducts.filter(
-    (p) => !addedProductIds.includes(String(p._id))
+    (p) =>
+      !addedProductIds.includes(String(p._id)) &&
+      !addRows.some((r) => String(r.productId) === String(p._id))
   );
 
   /**
@@ -919,8 +949,16 @@ const QuotationDetails = () => {
     return computed;
   };
 
-  const handleAddProduct = async () => {
-    if (!addRows.length || !addRowsReady) return;
+  /**
+   * @param {Array} [rowsArg] which rows to save. Passed in so a product still
+   *   sitting in the picker - chosen, quantity set, but not yet pushed into
+   *   the list with "Add to list" - is saved too. Pressing Add with something
+   *   visibly selected and having it quietly ignored is exactly the confusion
+   *   this dialog was reported for.
+   */
+  const handleAddProduct = async (rowsArg) => {
+    const rows = Array.isArray(rowsArg) && rowsArg.length ? rowsArg : addRows;
+    if (!rows.length || !rows.every(rowIsReady)) return;
 
     // Default per-product dates to the quotation's overall range so the
     // backend's inventory validation and the "Under Quotations" count see
@@ -930,7 +968,7 @@ const QuotationDetails = () => {
     const defaultProductSlot = quotation?.quoteTime;
 
     /* Every product picked, in the order it was picked. */
-    const newProducts = addRows.map((row) => {
+    const newProducts = rows.map((row) => {
       const qty = Number(row.qty) || 1;
       const price = priceOf(row);
       return {
@@ -1039,6 +1077,7 @@ const QuotationDetails = () => {
         );
         setShowAdd(false);
         setAddRows([]);
+        setPick(null);
       }
     } catch (err) {
       const msg =
@@ -1082,52 +1121,57 @@ const QuotationDetails = () => {
    * The dialog's product picker. Rows already priced keep their quantity,
    * so adding a sixth product does not reset the five already set up.
    */
-  const handleProductsSelect = async (selectedOptions) => {
-    const picked = selectedOptions || [];
-    const pickedIds = picked.map((o) => String(o.value));
+  /**
+   * One product chosen in the picker. Its free stock over the quotation's
+   * dates is looked up straight away, because the quantity box underneath is
+   * capped by it and asking afterwards would let an impossible number be
+   * typed first.
+   */
+  const handleProductPick = async (option) => {
+    if (!option) {
+      setPick(null);
+      return;
+    }
 
-    setAddRows((prev) => {
-      const kept = prev.filter((r) => pickedIds.includes(String(r.productId)));
-      const keptIds = kept.map((r) => String(r.productId));
-      const added = pickedIds
-        .filter((id) => !keptIds.includes(id))
-        .map((id) => ({
-          productId: id,
-          product: allProducts.find((p) => String(p._id) === String(id)) || null,
-          availableStock: 0,
-          qty: 1,
-          loading: true,
-        }));
-      /* Keep the picker's order, so the list reads the way it was built. */
-      const byId = {};
-      [...kept, ...added].forEach((r) => {
-        byId[String(r.productId)] = r;
-      });
-      return pickedIds.map((id) => byId[id]).filter(Boolean);
+    const id = String(option.value);
+    setPick({
+      productId: id,
+      product: allProducts.find((p) => String(p._id) === String(id)) || null,
+      availableStock: 0,
+      qty: 1,
+      loading: true,
     });
 
-    /* Only the newly picked ones need a lookup. */
-    const known = addRows.map((r) => String(r.productId));
-    const fresh = pickedIds.filter((id) => !known.includes(id));
-
-    await Promise.all(
-      fresh.map(async (id) => {
-        const stock = await fetchAvailability(id);
-        setAddRows((prev) =>
-          prev.map((r) =>
-            String(r.productId) === String(id)
-              ? {
-                  ...r,
-                  availableStock: stock,
-                  /* Never offer more than the dates allow. */
-                  qty: Math.min(Math.max(1, r.qty || 1), stock || 1),
-                  loading: false,
-                }
-              : r
-          )
-        );
-      })
+    const stock = await fetchAvailability(id);
+    setPick((prev) =>
+      prev && String(prev.productId) === id
+        ? {
+            ...prev,
+            availableStock: stock,
+            /* Never offer more than the dates allow. */
+            qty: Math.min(Math.max(1, prev.qty || 1), stock || 1),
+            loading: false,
+          }
+        : prev
     );
+  };
+
+  const setPickQty = (value) =>
+    setPick((prev) => {
+      if (!prev) return prev;
+      const raw = String(value).replace(/^0+/, "");
+      if (raw === "") return { ...prev, qty: "" };
+      let qty = Math.max(1, Number(raw) || 1);
+      if (prev.availableStock && qty > prev.availableStock) qty = prev.availableStock;
+      return { ...prev, qty };
+    });
+
+  /* Moves the chosen product into the list and empties the picker, ready for
+     the next one. The list is what gets saved; nothing is sent yet. */
+  const commitPick = () => {
+    if (!pick || !rowIsReady(pick)) return;
+    setAddRows((prev) => [...prev, pick]);
+    setPick(null);
   };
 
   const setRowQty = (productId, value) => {
@@ -1158,8 +1202,29 @@ const QuotationDetails = () => {
     Number(row.qty) >= 1 &&
     Number(row.qty) <= row.availableStock;
 
-  const addRowsReady = addRows.length > 0 && addRows.every(rowIsReady);
   const addRowsTotal = addRows.reduce((sum, r) => sum + lineTotalOf(r), 0);
+
+  /* Only ticks that still match a row on the table count. A row can leave
+     while it is ticked - a single delete, or a refresh after someone else's
+     edit - and a count that included it would offer to delete nothing. */
+  const selectedProductIds = items
+    .map((it) => String(it.productId))
+    .filter((id) => selectedItems.includes(id));
+
+  /* Same gate as the per-row buttons: a sent or cancelled quotation is not
+     edited from this screen. */
+  const itemsLocked =
+    loading ||
+    saving ||
+    quotation?.status === "cancelled" ||
+    quotation?.status === "send";
+
+  /* Save the list plus whatever is still sitting in the picker. Adding one
+     product - which is nearly every time - is then pick it, type the
+     quantity, press Add; the list below is only needed for a second one, and
+     nobody has to work out that "Add to list" comes before "Add". */
+  const rowsToSave = pick && rowIsReady(pick) ? [...addRows, pick] : addRows;
+  const saveReady = rowsToSave.length > 0 && rowsToSave.every(rowIsReady);
 
   // Calculate subtotal from all items
   const subtotal = items.reduce((sum, item) => sum + (item.amount || 0), 0);
@@ -1412,18 +1477,33 @@ const QuotationDetails = () => {
    * So the record is rebuilt rather than mutated, and the change is written
    * through the same endpoint the rest of the screen saves with.
    */
-  const handleDelete = async (item) => {
-    if (!window.confirm("Delete this product?")) return;
+  /**
+   * Take one or more products off this quotation.
+   *
+   * One product and a whole selection are the same operation: the rows are
+   * filtered out of every slot and the quotation is saved once. That is why
+   * deleting ten cannot half-succeed the way ten separate requests could -
+   * the server either takes the new quotation or it does not.
+   *
+   * Identity is the productId, which is what the single delete has always
+   * used, so a product that appears in more than one slot goes from all of
+   * them exactly as it did before.
+   */
+  const removeProducts = async (ids) => {
+    const gone = new Set((ids || []).map(String).filter(Boolean));
+    if (!gone.size) return;
 
-    const gone = (p) => String(p.productId) !== String(item.productId);
+    const keep = (p) => !gone.has(String(p.productId));
 
-    const updatedItems = items.filter(gone);
+    const updatedItems = items.filter(keep);
+    /* Nothing on screen matched, so there is nothing to save. */
+    if (updatedItems.length === items.length) return;
 
     const next = {
       ...quotation,
       slots: (quotation?.slots || []).map((slot) => ({
         ...slot,
-        Products: (slot.Products || []).filter(gone),
+        Products: (slot.Products || []).filter(keep),
       })),
     };
 
@@ -1431,16 +1511,50 @@ const QuotationDetails = () => {
 
     setItems(updatedItems);
     setQuotation(next);
+    /* Dropped from the selection now, so the toolbar cannot keep offering to
+       delete a row that is no longer on the table. */
+    setSelectedItems((prev) => prev.filter((id) => !gone.has(String(id))));
 
     const ok = await handleUpdateQuotation(next, newGrandTotal);
 
     if (!ok) {
-      /* The server refused it, so put the row back rather than leaving the
+      /* The server refused it, so put the rows back rather than leaving the
          screen showing a deletion that did not happen. */
       setItems(items);
       setQuotation(quotation);
     }
   };
+
+  const handleDelete = async (item) => {
+    if (!window.confirm("Delete this product?")) return;
+    await removeProducts([item.productId]);
+  };
+
+  const handleDeleteSelectedItems = async () => {
+    const ids = selectedProductIds;
+    if (!ids.length) return;
+    const what =
+      ids.length === 1
+        ? "Delete this product?"
+        : "Delete these " + ids.length + " products?";
+    if (!window.confirm(what)) return;
+    await removeProducts(ids);
+  };
+
+  const toggleItemSelected = (productId) => {
+    const id = String(productId);
+    setSelectedItems((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  /* Ticks everything, or clears it if everything is already ticked. */
+  const toggleAllItemsSelected = () =>
+    setSelectedItems((prev) =>
+      prev.length === items.length
+        ? []
+        : items.map((it) => String(it.productId))
+    );
   // console.log("**outside quotation.slots: ", quotation?.slots[0].Products)
 
   const handleCancelQuotation = async () => {
@@ -1490,7 +1604,7 @@ const QuotationDetails = () => {
     const source = override && override._id ? override : null;
     const working = source || quotation;
     try {
-      setLoading(true)
+      setSaving(true)
       // Reuse our single diff source of truth
       const changed = source ? true : hasUnsavedChanges();
       if (!changed) {
@@ -1564,7 +1678,7 @@ const QuotationDetails = () => {
       console.error("Error updating quotation:", error);
       toast.error(error?.response?.data?.error || `Failed to update quotation: ${error?.message}`);
     } finally {
-      setLoading(false)
+      setSaving(false)
     }
   };
 
@@ -2043,14 +2157,44 @@ const QuotationDetails = () => {
         style={{ border: "none" }}
       >
         <Card.Body className="">
-          {/* Dragging is not discoverable on its own, so it is named. */}
-          <div className="qd-reorder-hint">
-            <FaGripVertical />
-            <span>
-              {savingOrder
-                ? "Saving the new order..."
-                : "Drag a row by its handle to change the product order"}
-            </span>
+          {/* Dragging is not discoverable on its own, so it is named. The
+              bulk delete sits on the same line and only appears once
+              something is ticked, so the bar is quiet until it is useful. */}
+          <div className="qd-tablebar">
+            <div className="qd-reorder-hint">
+              <FaGripVertical />
+              <span>
+                {savingOrder
+                  ? "Saving the new order..."
+                  : "Drag a row by its handle to change the product order"}
+              </span>
+            </div>
+
+            {selectedProductIds.length > 0 ? (
+              <div className="qd-bulkbar">
+                <span className="qd-bulkbar__count">
+                  {selectedProductIds.length} selected
+                </span>
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="qd-bulkbar__clear"
+                  onClick={() => setSelectedItems([])}
+                  disabled={itemsLocked}
+                >
+                  Clear
+                </Button>
+                <BusyButton
+                  variant="danger"
+                  size="sm"
+                  onClick={handleDeleteSelectedItems}
+                  disabled={itemsLocked}
+                >
+                  <FaTrashAlt style={{ marginRight: 6 }} />
+                  Delete {selectedProductIds.length}
+                </BusyButton>
+              </div>
+            ) : null}
           </div>
           <Table
             bordered
@@ -2065,6 +2209,30 @@ const QuotationDetails = () => {
               }}
             >
               <tr>
+                <th style={{ width: 40 }} className="qd-check-cell">
+                  <Form.Check
+                    type="checkbox"
+                    aria-label="Select all products"
+                    title="Select all products"
+                    checked={
+                      items.length > 0 &&
+                      selectedProductIds.length === items.length
+                    }
+                    /* Part-ticked when some but not all are chosen, so the
+                       box never claims the whole table is selected. */
+                    ref={(el) => {
+                      if (el) {
+                        const box = el.querySelector("input");
+                        if (box)
+                          box.indeterminate =
+                            selectedProductIds.length > 0 &&
+                            selectedProductIds.length < items.length;
+                      }
+                    }}
+                    onChange={toggleAllItemsSelected}
+                    disabled={itemsLocked || items.length === 0}
+                  />
+                </th>
                 <th style={{ width: 36 }} aria-label="Reorder" />
                 <th>Product</th>
                 <th>Slot Date</th>
@@ -2151,6 +2319,15 @@ const QuotationDetails = () => {
                         : "")
                     }
                   >
+                    <td className="qd-check-cell">
+                      <Form.Check
+                        type="checkbox"
+                        aria-label={"Select " + (item.productName || "product")}
+                        checked={selectedItems.includes(String(item.productId))}
+                        onChange={() => toggleItemSelected(item.productId)}
+                        disabled={itemsLocked}
+                      />
+                    </td>
                     <td className="qd-handle-cell" title="Drag to reorder">
                       <span className="qd-handle" aria-hidden="true">
                         <FaGripVertical />
@@ -2320,7 +2497,7 @@ const QuotationDetails = () => {
                             fontSize: 13,
                           }}
                           autoFocus
-                          disabled={loading}
+                          disabled={loading || saving}
                         />
                       ) : (
                         item.units
@@ -2344,7 +2521,7 @@ const QuotationDetails = () => {
                             padding: "2px 6px",
                             fontSize: 13,
                           }}
-                          disabled={loading}
+                          disabled={loading || saving}
                           title="Only this quotation changes; the product keeps its own price"
                         />
                       ) : (
@@ -2390,7 +2567,7 @@ const QuotationDetails = () => {
                             style={{ padding: "2px 6px", marginRight: 4 }}
                             onClick={() => handleEditSave(item)}
                             disabled={
-                              loading || quotation.status === "cancelled"
+                              loading || saving || quotation.status === "cancelled"
                             }
                           >
                             <FaCheck />
@@ -2401,7 +2578,7 @@ const QuotationDetails = () => {
                             style={{ padding: "2px 6px" }}
                             onClick={() => handleCancelEdit(item.productId)}
                             disabled={
-                              loading || quotation.status === "cancelled"
+                              loading || saving || quotation.status === "cancelled"
                             }
                           >
                             <FaTimes />
@@ -2415,7 +2592,7 @@ const QuotationDetails = () => {
                             style={{ color: "#157347", padding: 0 }}
                             onClick={() => handleEdit(idx, item.units, item)}
                             disabled={
-                              loading || quotation.status === "cancelled" || quotation.status === "send"
+                              loading || saving || quotation.status === "cancelled" || quotation.status === "send"
                             }
                           >
                             <FaEdit />
@@ -2426,7 +2603,7 @@ const QuotationDetails = () => {
                             style={{ color: "#d00", padding: 0, marginLeft: 8 }}
                             onClick={() => handleDelete(item)}
                             disabled={
-                              loading || quotation.status === "cancelled" || quotation.status === "send"
+                              loading || saving || quotation.status === "cancelled" || quotation.status === "send"
                             }
                           >
                             <FaTrashAlt />
@@ -3094,18 +3271,20 @@ const QuotationDetails = () => {
             <Form.Group className="mb-3" controlId="addProductSelect">
               <Form.Label>Product Name</Form.Label>
               <Select
-                isMulti
                 options={availableToAdd.map((p) => ({
                   value: p._id,
                   label: p.ProductName,
                 }))}
-                value={addRows.map((r) => ({
-                  value: r.productId,
-                  label: r.product?.ProductName || r.productId,
-                }))}
-                onChange={handleProductsSelect}
+                value={
+                  pick
+                    ? {
+                        value: pick.productId,
+                        label: pick.product?.ProductName || pick.productId,
+                      }
+                    : null
+                }
+                onChange={handleProductPick}
                 isClearable
-                closeMenuOnSelect={false}
                 placeholder="Search products..."
                 menuPortalTarget={
                   typeof document !== "undefined" ? document.body : null
@@ -3115,10 +3294,78 @@ const QuotationDetails = () => {
                 }}
               />
               <Form.Text muted>
-                Pick as many as you need; each one gets its own quantity
-                below.
+                One product at a time. Set how many, then add it.
               </Form.Text>
             </Form.Group>
+
+            {/* The chosen product, its free stock and its quantity - all in
+                view at once, which is what the multi-select menu used to
+                cover up. */}
+            {pick ? (
+              <div className="qa-pick">
+                <div className="qa-pick__name">
+                  {pick.product?.ProductName || "Product"}
+                </div>
+
+                <div className="qa-pick__grid">
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Available</span>
+                    <strong>
+                      {pick.loading ? (
+                        <Spinner animation="border" size="sm" />
+                      ) : (
+                        pick.availableStock
+                      )}
+                    </strong>
+                  </div>
+
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Quantity</span>
+                    <Form.Control
+                      type="number"
+                      min={1}
+                      max={pick.availableStock || 1}
+                      value={pick.qty}
+                      disabled={pick.loading || pick.availableStock <= 0}
+                      onChange={(e) => setPickQty(e.target.value)}
+                      size="sm"
+                      className="qa-pick__qty"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Price each</span>
+                    <strong>&#8377;{priceOf(pick)}</strong>
+                  </div>
+
+                  <div className="qa-pick__cell">
+                    <span className="qa-pick__cap">Line total</span>
+                    <strong>&#8377;{lineTotalOf(pick)}</strong>
+                  </div>
+                </div>
+
+                {!pick.loading && pick.availableStock <= 0 ? (
+                  <div className="qa-pick__warn">
+                    Nothing free on these dates, so this one cannot be added.
+                  </div>
+                ) : null}
+
+                <div className="qa-pick__act">
+                  <Button
+                    variant="outline-primary"
+                    size="sm"
+                    disabled={!rowIsReady(pick)}
+                    onClick={commitPick}
+                  >
+                    Add to list
+                  </Button>
+                  <span className="qa-pick__note">
+                    Or press <strong>Add</strong> below to save just this one.
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
             {addRows.length ? (
               <div className="qa-picked">
@@ -3203,7 +3450,8 @@ const QuotationDetails = () => {
 
                 <div className="qa-picked__foot">
                   <span>
-                    {addRows.length} {addRows.length === 1 ? "product" : "products"} selected
+                    {addRows.length}{" "}
+                    {addRows.length === 1 ? "product" : "products"} on the list
                   </span>
                   <span className="qa-picked__sum">
                     &#8377;{addRowsTotal}
@@ -3225,13 +3473,13 @@ const QuotationDetails = () => {
           <BusyButton
             variant="primary"
             size="sm"
-            disabled={addLoading || !addRowsReady}
-            onClick={handleAddProduct}
+            disabled={addLoading || !saveReady}
+            onClick={() => handleAddProduct(rowsToSave)}
           >
             {addLoading
               ? "Adding..."
-              : addRows.length > 1
-                ? `Add ${addRows.length} products`
+              : rowsToSave.length > 1
+                ? "Add " + rowsToSave.length + " products"
                 : "Add"}
           </BusyButton>
         </Modal.Footer>
@@ -3268,6 +3516,7 @@ const QuotationDetails = () => {
                   <th>Product</th>
                   <th style={{ width: 90 }}>Icon</th>
                   <th style={{ width: 160 }}>Available Stock</th>
+                  <th style={{ width: 160 }}>Blocked</th>
                   <th style={{ width: 160 }}>Under Quotations</th>
                 </tr>
               </thead>
@@ -3275,13 +3524,13 @@ const QuotationDetails = () => {
               <tbody>
                 {inventoryLoading ? (
                   <tr>
-                    <td colSpan={5} className="text-center">
+                    <td colSpan={6} className="text-center">
                       <Spinner animation="border" size="sm" />
                     </td>
                   </tr>
                 ) : inventoryRows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="text-center text-muted">
+                    <td colSpan={6} className="text-center text-muted">
                       No inventory found.
                     </td>
                   </tr>
@@ -3332,6 +3581,20 @@ const QuotationDetails = () => {
                           )}
                         </td>
                         <td>{item.availableStock}</td>
+                        <td>
+                          {Number(item.reservedStock) > 0 ? (
+                            <button
+                              type="button"
+                              className="uq-link"
+                              title="See which orders are holding this product"
+                              onClick={() => setBlockedOrdersRow(item)}
+                            >
+                              {item.reservedStock}
+                            </button>
+                          ) : (
+                            <span className="uq-plain">0</span>
+                          )}
+                        </td>
                         <td
                           style={
                             item.availableStock < item.pendingQuotationQty
@@ -3371,6 +3634,13 @@ const QuotationDetails = () => {
         show={!!underQuotationsRow}
         onHide={() => setUnderQuotationsRow(null)}
         row={underQuotationsRow}
+        startDate={inventoryRange.startDate}
+        endDate={inventoryRange.endDate}
+      />
+      <BlockedOrdersModal
+        show={!!blockedOrdersRow}
+        onHide={() => setBlockedOrdersRow(null)}
+        row={blockedOrdersRow}
         startDate={inventoryRange.startDate}
         endDate={inventoryRange.endDate}
       />

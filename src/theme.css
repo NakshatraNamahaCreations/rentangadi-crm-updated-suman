@@ -6976,6 +6976,24 @@ a.rp-inv__row:hover .rp-inv__go {
   color: #475569;
 }
 
+/* ---------------------------------------------------------------------------
+   Damaged & Lost: when the repair is due back
+   The date and its standing stack, so a glance down the column reads as a
+   list of deadlines rather than a wall of pills.
+--------------------------------------------------------------------------- */
+.dmg-ready {
+  white-space: nowrap;
+}
+
+.dmg-ready__date {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--db-ink, #0F172A);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- Selection bar above the table ---- */
 .cl-selbar {
   display: flex;
@@ -10173,13 +10191,98 @@ tr:hover > .qd-handle-cell .qd-handle {
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: 9px;
   font-size: 0.75rem;
   color: #8A9099;
 }
 
 .qd-reorder-hint svg {
   color: #C2C7D0;
+}
+
+/* ---------------------------------------------------------------------------
+   Quotation product table: select several, delete them in one go
+   The ticks are a column of their own in front of the drag handle, and the
+   bar above the table carries the count and the delete. The bar only shows
+   the delete once something is ticked, so the table reads the same as before
+   until it is being used.
+--------------------------------------------------------------------------- */
+.qd-tablebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 9px;
+  min-height: 31px;
+}
+
+.qd-bulkbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qd-bulkbar__count {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--db-ink, #0F172A);
+  font-variant-numeric: tabular-nums;
+}
+
+.qd-bulkbar__clear {
+  padding: 0 2px !important;
+  font-size: 0.75rem;
+  color: #8A9099 !important;
+  text-decoration: none;
+}
+
+.qd-bulkbar__clear:hover {
+  color: var(--route-accent, var(--rt-brand)) !important;
+  text-decoration: underline;
+}
+
+.qd-check-cell {
+  width: 40px;
+  padding: 0 !important;
+  text-align: center;
+  vertical-align: middle !important;
+}
+
+/* react-bootstrap wraps the box in a div with a label gutter; neither is
+   wanted in a 40px column. */
+.qd-check-cell .form-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.qd-check-cell .form-check-input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  float: none;
+  cursor: pointer;
+}
+
+.qd-check-cell .form-check-input:disabled {
+  cursor: not-allowed;
+}
+
+/* The header box sits on the dark gradient, so it needs its own outline to
+   be visible while unticked. */
+thead .qd-check-cell .form-check-input:not(:checked):not(:indeterminate) {
+  background-color: transparent;
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+@media (max-width: 575.98px) {
+  .qd-tablebar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 /* The line under the report filters saying which period is in force. */
@@ -10972,11 +11075,93 @@ button.qc-day__date.is-clickable:focus-visible {
 }
 
 /* ===========================================================================
-   Add Product dialog - several at once
-   The picker takes any number of products; each one gets a row here with its
-   own availability over the quotation's dates and its own quantity, so a
-   batch can be set up and saved in one go.
+   Add Product dialog - one product at a time
+   The picker takes one product and shows it straight away with its free stock
+   over the quotation's dates, its quantity and its line total, all in view at
+   once. Pressing Add saves it. "Add to list" is only for a second product,
+   and those go in the .qa-picked table below.
    =========================================================================== */
+
+/* The chosen product. Its own panel rather than a row in the table, because
+   it is the thing being filled in and has to read as that. */
+.qa-pick {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--route-accent, #BD5525) 28%, #E8EDF4);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--route-accent, #BD5525) 4%, #fff);
+}
+
+.qa-pick__name {
+  margin-bottom: 10px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--db-ink, #0F172A);
+}
+
+/* Four figures side by side on a desktop, two by two on a phone - never a
+   single column, which would push the Add button off the dialog. */
+.qa-pick__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.qa-pick__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.9375rem;
+  color: var(--db-ink, #0F172A);
+  font-variant-numeric: tabular-nums;
+}
+
+.qa-pick__cap {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94A3B8;
+}
+
+.qa-pick__qty {
+  max-width: 96px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.qa-pick__warn {
+  margin-top: 9px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #DC2626;
+}
+
+.qa-pick__act {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--route-accent, #BD5525) 16%, #E8EDF4);
+}
+
+.qa-pick__note {
+  font-size: 0.75rem;
+  color: #7A8699;
+}
+
+@media (max-width: 575.98px) {
+  .qa-pick__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .qa-pick__qty {
+    max-width: none;
+  }
+}
 
 .qa-picked {
   border: 1px solid var(--db-line, #E8EDF4);
@@ -11455,9 +11640,16 @@ button.qc-day__date.is-clickable:focus-visible {
   margin-top: 2px !important;
 }
 
-/* The drag hint above the products table. */
-.qd .qd-reorder-hint {
+/* The bar above the products table - the drag hint, and the delete that
+   appears once rows are ticked. The margin belongs to the bar now that the
+   hint sits inside it. */
+.qd .qd-tablebar {
   margin-bottom: 4px;
+  min-height: 0;
+}
+
+.qd .qd-reorder-hint {
+  margin-bottom: 0;
   padding-top: 0;
   padding-bottom: 0;
 }

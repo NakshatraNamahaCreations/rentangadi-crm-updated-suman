@@ -3,8 +3,6 @@ import {
   FaTimes,
   FaPhoneAlt,
   FaWhatsapp,
-  FaEnvelope,
-  FaMapMarkerAlt,
   FaUserTie,
   FaEdit,
   FaFileInvoiceDollar,
@@ -73,7 +71,6 @@ const ClientPeek = ({ client, onClose, onEdit }) => {
   const execs = executivesOf(client);
   const phone = client.contactPersonNumber;
   const hasPhone = phone && phone !== "N/A";
-  const email = client.email && client.email !== "N/A" ? client.email : "";
   const digits = String(phone || "").replace(/\D/g, "");
 
   const tabs = [
@@ -152,11 +149,6 @@ const ClientPeek = ({ client, onClose, onEdit }) => {
               </a>
             </>
           ) : null}
-          {email ? (
-            <a className="eqp-act is-mail" href={`mailto:${email}`}>
-              <FaEnvelope /> Email
-            </a>
-          ) : null}
         </div>
 
         {/* ---- Business ---- */}
@@ -199,21 +191,6 @@ const ClientPeek = ({ client, onClose, onEdit }) => {
                   label="Phone"
                   value={hasPhone ? phone : ""}
                   href={hasPhone ? `tel:${digits}` : ""}
-                />
-                <Cell
-                  icon={<FaEnvelope />}
-                  label="Email"
-                  value={email}
-                  href={email ? `mailto:${email}` : ""}
-                />
-                <Cell
-                  icon={<FaMapMarkerAlt />}
-                  label="Address"
-                  value={
-                    client.address && client.address !== "N/A"
-                      ? client.address
-                      : ""
-                  }
                 />
               </div>
             </div>

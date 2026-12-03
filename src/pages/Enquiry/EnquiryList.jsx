@@ -320,6 +320,14 @@ const EnquiryList = () => {
     setDeleting(true);
     setDeleteError("");
 
+    /* What actually went through. Deleting several sends one request each,
+       so a failure part-way leaves some already deleted - and listing them
+       here is what keeps the table honest about which ones those were. A
+       rejected password can only fail on the first request, since every
+       request carries the same one, so a partial result always means a real
+       error rather than a retypeable one. */
+    const done = [];
+
     try {
       /* One at a time, so a wrong password is reported once rather than as
          a row of identical failures. */
@@ -327,10 +335,9 @@ const EnquiryList = () => {
         await axios.delete(`${ApiURL}/Enquiry/deleteEnquiry/${id}`, {
           data: { password },
         });
+        done.push(id);
       }
 
-      setEnquiries((prev) => prev.filter((e) => !ids.includes(e._id)));
-      setSelectedEnquiries((prev) => prev.filter((x) => !ids.includes(x)));
       setPendingDelete(null);
       toast.success(
         ids.length === 1 ? "Enquiry deleted" : `${ids.length} enquiries deleted`
@@ -348,6 +355,12 @@ const EnquiryList = () => {
         toast.error(message || "Failed to delete");
       }
     } finally {
+      /* Whatever was deleted leaves the table, whether or not a later one in
+         the batch failed. */
+      if (done.length) {
+        setEnquiries((prev) => prev.filter((e) => !done.includes(e._id)));
+        setSelectedEnquiries((prev) => prev.filter((x) => !done.includes(x)));
+      }
       setDeleting(false);
     }
   };
@@ -614,7 +627,9 @@ const EnquiryList = () => {
                     aria-label="Select all on this page"
                   />
                 </th>
-                <th>Enquiry</th>
+                {/* The Enquiry column is deliberately not drawn. The number
+                    is still searched on, still exported, and still on the
+                    detail screen - it is only off the table. */}
                 <th>Client</th>
                 <th className="eq-date-col">Enquiry Date</th>
                 <th className="eq-date-col">Delivery</th>
@@ -628,13 +643,13 @@ const EnquiryList = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="10" className="text-center py-5">
+                  <td colSpan="9" className="text-center py-5">
                     <Spinner animation="border" size="sm" /> Loading enquiries...
                   </td>
                 </tr>
               ) : currentItems.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="text-center py-5 eq-none">
+                  <td colSpan="9" className="text-center py-5 eq-none">
                     No enquiries match these filters.
                   </td>
                 </tr>
@@ -650,10 +665,6 @@ const EnquiryList = () => {
                           onChange={() => handleSelectRow(enq._id)}
                           aria-label={`Select ${enq.enquiryId || "enquiry"}`}
                         />
-                      </td>
-
-                      <td>
-                        <span className="eq-id">#{enq.enquiryId || "—"}</span>
                       </td>
 
                       <td>

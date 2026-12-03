@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card, Container, Form, Modal, Spinner } from "react-bootstrap";
 import {
   FaPlus,
@@ -36,7 +36,11 @@ import BusyButton from "../../components/BusyButton";
 /**
  * Client directory.
  *
- * The client record holds only a name, phone, email, address and executives.
+ * The client record holds only a name, phone and executives. The stored
+ * email and address are deliberately not read or shown here any more:
+ * nothing sends clients mail or posts to them, and they sign in by phone,
+ * so both columns were fields to keep correct for no return. Values already
+ * recorded are untouched - this screen simply stops reading them.
  * The business figures, the last interaction and the status pill are derived
  * here by joining the enquiry and order lists back onto each client, matched
  * on the last ten digits of the phone number and falling back to an exact
@@ -100,8 +104,6 @@ const Client = () => {
         res.data.Client.map((c) => ({
           companyName: c.name || "N/A",
           contactPersonNumber: c.phoneNumber || "N/A",
-          email: c.email || "N/A",
-          address: c.address || "N/A",
           executives: c.executives || [],
           /* Only present if the API sends it; the "new this month" tile
              quietly swaps to another metric when it does not. */
@@ -123,8 +125,14 @@ const Client = () => {
    * If that call fails the page still lists the clients, with the business
    * columns empty - the same as before, when either list could fail.
    */
+  /* Whether the list has ever been drawn. The "Loading clients..." row is
+     for the first time only; after that the table is already on screen and
+     replacing it with a spinner to refresh figures behind it is what made a
+     delete look like a page reload. */
+  const builtOnce = useRef(false);
+
   const fetchAll = async () => {
-    setLoading(true);
+    if (!builtOnce.current) setLoading(true);
     const results = await Promise.allSettled([
       fetchClients(),
       axios.get(`${ApiURL}/client/activity`),
@@ -139,6 +147,7 @@ const Client = () => {
     } else {
       console.error("Error fetching client activity:", results[1].reason);
     }
+    builtOnce.current = true;
     setLoading(false);
   };
 
@@ -176,7 +185,7 @@ const Client = () => {
     const rows = enriched.filter((c) => {
       if (
         q &&
-        ![c.companyName, c.contactPersonNumber, c.email, c.address].some((v) =>
+        ![c.companyName, c.contactPersonNumber].some((v) =>
           String(v || "").toLowerCase().includes(q)
         )
       ) {
@@ -317,18 +326,48 @@ const Client = () => {
     });
   };
 
+  /**
+   * Takes deleted clients off the table, now.
+   *
+   * The row used to stay until a full refetch came back, which is why
+   * deleting felt like a reload. The figures behind it still get refreshed,
+   * but nothing waits on that any more.
+   *
+   * The search box is cleared at the same time. Deleting is nearly always
+   * the last thing done to a client that was searched for, and leaving the
+   * screen filtered to a name that no longer exists shows "No clients
+   * found" - which reads like the delete broke the list rather than
+   * finished the job.
+   */
+  const dropFromTable = (ids) => {
+    const gone = new Set(ids.map(String));
+    setClients((prev) => prev.filter((c) => !gone.has(String(c._id))));
+    setSelectedRows((prev) => prev.filter((x) => !gone.has(String(x))));
+    if (activeId && gone.has(String(activeId))) setActiveId(null);
+    if (searchQuery) {
+      setSearchQuery("");
+      /* Set here as well as by the debounce, so the rows come back on this
+         render instead of 300ms later. */
+      setDebouncedSearch("");
+    }
+    setCurrentPage(1);
+  };
+
   const handleDeleteClient = async (id) => {
     if (!id) return;
     if (!window.confirm("Are you sure you want to delete this client?")) return;
     try {
       await deleteOne(id);
-      if (activeId === id) setActiveId(null);
-      setSelectedRows((prev) => prev.filter((x) => x !== id));
-      await fetchAll();
+      dropFromTable([id]);
       toast.success("Client deleted");
+      /* Behind the table, for the business figures and anything another
+         screen changed. Nothing on screen is waiting for it. */
+      fetchAll();
     } catch (error) {
       console.error("Error deleting client:", error);
       toast.error("Could not delete the client");
+      /* The row is still on the table - the delete never happened - so
+         there is nothing to put back. */
     }
   };
 
@@ -342,19 +381,25 @@ const Client = () => {
       return;
     }
     let failed = 0;
+    const done = [];
     for (const id of selectedRows) {
       try {
         await deleteOne(id);
+        done.push(id);
+        /* Each row leaves as its own request lands, so a selection empties
+           out in front of the user rather than all at once at the end. */
+        setClients((prev) => prev.filter((c) => String(c._id) !== String(id)));
       } catch (error) {
         failed += 1;
         console.error("Error deleting client:", error);
       }
     }
-    setSelectedRows([]);
-    setActiveId(null);
-    await fetchAll();
+    /* Only the ones that actually went lose their tick, so a failure stays
+       selected and can be tried again. */
+    if (done.length) dropFromTable(done);
     if (failed) toast.error(`${failed} client(s) could not be deleted`);
     else toast.success("Selected clients deleted");
+    fetchAll();
   };
 
   const handleEditClient = (client) => {
@@ -378,8 +423,9 @@ const Client = () => {
         headers: { Authorization: `Bearer ${token}` },
         name: editClient.companyName,
         phoneNumber: editClient.contactPersonNumber,
-        email: editClient.email,
-        address: editClient.address,
+        /* Email and address are deliberately not sent. The server keeps the
+           stored value when the field is absent, so anything recorded before
+           this screen stopped asking for it survives an edit. */
         password: newPassword,
       });
       setShowEditModal(false);
@@ -402,8 +448,6 @@ const Client = () => {
         "#": i + 1,
         "Company Name": c.companyName,
         Phone: c.contactPersonNumber,
-        Email: c.email,
-        Address: c.address,
         Executives: executivesOf(c)
           .map((e) => e.name)
           .join(", "),
@@ -524,7 +568,7 @@ const Client = () => {
             <FaSearch />
             <input
               type="text"
-              placeholder="Search clients by name, phone, email or address..."
+              placeholder="Search clients by name or phone..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search clients"
@@ -612,7 +656,6 @@ const Client = () => {
                   </th>
                   <th>Company Name</th>
                   <th>Phone Number</th>
-                  <th>Address</th>
                   <th>Last Interaction</th>
                   <th className="text-end">Total Business</th>
                   <th>Executives</th>
@@ -623,13 +666,13 @@ const Client = () => {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-5">
+                    <td colSpan="8" className="text-center py-5">
                       <Spinner animation="border" size="sm" /> Loading clients...
                     </td>
                   </tr>
                 ) : pageRows.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-5 eq-none">
+                    <td colSpan="8" className="text-center py-5 eq-none">
                       No clients found.
                     </td>
                   </tr>
@@ -659,9 +702,6 @@ const Client = () => {
                             </span>
                             <span className="cl-co__text">
                               <span className="eq-strong">{c.companyName}</span>
-                              {c.email && c.email !== "N/A" ? (
-                                <span className="eq-sub">{c.email}</span>
-                              ) : null}
                             </span>
                           </div>
                         </td>
@@ -679,12 +719,6 @@ const Client = () => {
                           ) : (
                             "—"
                           )}
-                        </td>
-
-                        <td className="cl-addr">
-                          <span className="cl-addr__text" title={c.address}>
-                            {c.address && c.address !== "N/A" ? c.address : "—"}
-                          </span>
                         </td>
 
                         <td>
@@ -841,30 +875,6 @@ const Client = () => {
                       ...editClient,
                       contactPersonNumber: e.target.value,
                     })
-                  }
-                  required
-                />
-              </Form.Group>
-
-              <Form.Group className="mb-3">
-                <Form.Label>Email</Form.Label>
-                <Form.Control
-                  type="email"
-                  value={editClient.email}
-                  onChange={(e) =>
-                    setEditClient({ ...editClient, email: e.target.value })
-                  }
-                />
-              </Form.Group>
-
-              <Form.Group className="mb-3">
-                <Form.Label>Address</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={3}
-                  value={editClient.address}
-                  onChange={(e) =>
-                    setEditClient({ ...editClient, address: e.target.value })
                   }
                   required
                 />

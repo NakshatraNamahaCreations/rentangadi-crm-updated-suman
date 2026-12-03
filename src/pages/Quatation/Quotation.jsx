@@ -317,6 +317,14 @@ const Quotation = () => {
     setDeleting(true);
     setDeleteError("");
 
+    /* What actually went through. Deleting several sends one request each,
+       so a failure part-way leaves some already deleted - and listing them
+       here is what keeps the table honest about which ones those were. A
+       rejected password can only fail on the first request, since every
+       request carries the same one, so a partial result always means a real
+       error rather than a retypeable one. */
+    const done = [];
+
     try {
       /* One at a time, so a rejected password is reported once rather than
          as a row of identical failures. */
@@ -324,10 +332,9 @@ const Quotation = () => {
         await axios.delete(`${ApiURL}/quotations/deletequotation/${id}`, {
           data: { password },
         });
+        done.push(id);
       }
 
-      setQuotations((prev) => prev.filter((q) => !ids.includes(q._id)));
-      setSelectedRows((prev) => prev.filter((x) => !ids.includes(x)));
       setPendingDelete(null);
       toast.success(
         ids.length === 1
@@ -345,6 +352,12 @@ const Quotation = () => {
         toast.error(message || "Failed to delete");
       }
     } finally {
+      /* Whatever was deleted leaves the table, whether or not a later one in
+         the batch failed. */
+      if (done.length) {
+        setQuotations((prev) => prev.filter((q) => !done.includes(q._id)));
+        setSelectedRows((prev) => prev.filter((x) => !done.includes(x)));
+      }
       setDeleting(false);
     }
   };
@@ -605,7 +618,9 @@ const Quotation = () => {
                       aria-label="Select all on this page"
                     />
                   </th>
-                  <th>Quote</th>
+                  {/* The Quote column is deliberately not drawn. The number
+                      is still searched on, still exported, and still on the
+                      detail screen - it is only off the table. */}
                   <th>Client</th>
                   <th>Event Date</th>
                   <th>Executive</th>
@@ -618,13 +633,13 @@ const Quotation = () => {
               <tbody>
                 {busy ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-5">
+                    <td colSpan="8" className="text-center py-5">
                       <Spinner animation="border" size="sm" /> Loading quotations...
                     </td>
                   </tr>
                 ) : currentItems.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-5 eq-none">
+                    <td colSpan="8" className="text-center py-5 eq-none">
                       No quotations match these filters.
                     </td>
                   </tr>
@@ -646,13 +661,6 @@ const Quotation = () => {
                             onChange={() => handleSelectRow(q._id)}
                             aria-label={`Select ${q.quoteId || "quotation"}`}
                           />
-                        </td>
-
-                        <td>
-                          <span className="eq-id">#{q.quoteId || "—"}</span>
-                          {q.quoteTime ? (
-                            <span className="eq-sub">{q.quoteTime}</span>
-                          ) : null}
                         </td>
 
                         <td>

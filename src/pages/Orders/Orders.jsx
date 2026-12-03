@@ -20,6 +20,7 @@ import Pagination from "../../components/Pagination";
 import axios from "axios";
 import { ApiURL } from "../../api";
 import ConfirmPasswordModal from "../../components/ConfirmPasswordModal";
+import BusyButton from "../../components/BusyButton";
 import DatePicker from "react-datepicker";
 import RecordCalendar from "../../components/RecordCalendar";
 import DayRecordsModal from "../../components/DayRecordsModal";
@@ -79,6 +80,13 @@ const Orders = () => {
   // ✅ View is always default Calendar on reload
   const [calendarDate, setCalendarDate] = useState(new Date());
   const [calendarVisible, setCalendarVisible] = useState([]);
+
+  /* Which stretch of time the three tiles count. "calendarMonth" is what they
+     have always done - follow the month on screen - and stays the default so
+     the tiles and the squares under them keep agreeing by default. */
+  const [statsPeriod, setStatsPeriod] = useState("calendarMonth");
+  const [statsFrom, setStatsFrom] = useState(null);
+  const [statsTo, setStatsTo] = useState(null);
   const [viewMode, setViewMode] = useState("calendar");
   /* The day whose total was clicked, or null. Holds the day's orders so
      the modal does not refetch what the calendar already has. */
@@ -99,6 +107,12 @@ const Orders = () => {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
+  /* Ticked rows, for deleting several at once - the same thing the enquiry
+     and quotation lists already do. An order row is keyed by `id`, but the
+     calendar path builds rows that carry `_id` instead, so both are read. */
+  const [selectedOrders, setSelectedOrders] = useState([]);
+  const rowId = (o) => o?.id || o?._id;
+
   const askToDelete = (ids) => {
     setDeleteError("");
     setPendingDelete(ids.filter(Boolean));
@@ -109,16 +123,22 @@ const Orders = () => {
     setDeleting(true);
     setDeleteError("");
 
+    /* What actually went through. Deleting several sends one request each,
+       so a failure part-way leaves some already deleted - and listing them
+       here is what keeps the table honest about which ones those were. A
+       rejected password can only fail on the first request, since every
+       request carries the same one, so a partial result always means a real
+       error rather than a retypeable one. */
+    const done = [];
+
     try {
       for (const id of ids) {
         await axios.delete(`${ApiURL}/order/deleteOrder/${id}`, {
           data: { password },
         });
+        done.push(id);
       }
 
-      setOrders((prev) =>
-        prev.filter((o) => !ids.includes(o.id) && !ids.includes(o._id))
-      );
       setPendingDelete(null);
       toast.success(
         ids.length === 1 ? "Order deleted" : `${ids.length} orders deleted`
@@ -134,9 +154,37 @@ const Orders = () => {
         toast.error(message || "Failed to delete the order");
       }
     } finally {
+      /* Whatever was deleted leaves the table, whether or not a later one in
+         the batch failed. */
+      if (done.length) {
+        setOrders((prev) =>
+          prev.filter((o) => !done.includes(o.id) && !done.includes(o._id))
+        );
+        setSelectedOrders((prev) => prev.filter((x) => !done.includes(x)));
+      }
       setDeleting(false);
     }
   };
+
+  const handleSelectRow = (id) =>
+    setSelectedOrders((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+
+  /* Selects what is on this page, which is what the box sits above. The
+     enquiry and quotation lists read the same way. */
+  const handleSelectAll = () =>
+    setSelectedOrders(
+      selectedOrders.length === paginatedOrders.length
+        ? []
+        : paginatedOrders.map(rowId).filter(Boolean)
+    );
+
+  const handleDeleteSelected = () => {
+    if (!selectedOrders.length) return;
+    askToDelete([...selectedOrders]);
+  };
+
   const [searchQuery, setSearchQuery] = useState(qParam);
   /* "all" | "confirmed" | "cancelled". Nearly a hundred orders are already
      cancelled, and until now there was no way to separate them out. */
@@ -297,18 +345,107 @@ const Orders = () => {
     []
   );
 
+  /**
+   * The tiles count the month on screen, not every order ever taken.
+   *
+   * They have always carried the month underneath - "December 2026" - while
+   * the figure above it was the whole fifteen-hundred-order history, so the
+   * heading and the number disagreed on every month of the year and the
+   * tiles never moved when the month did.
+   *
+   * An order counts towards a month when any of its slots runs in it, which
+   * is the same test getDates applies to put it on a day below, so a tile
+   * and the squares under it cannot tell different stories. An order
+   * spanning the turn of a month is counted in both, because it is running
+   * in both.
+   */
+  /**
+   * The chosen stretch, as two day keys and the words to print under the
+   * tiles. `from`/`to` are inclusive and in YYYY-MM-DD, which is the same
+   * shape orderDates returns - so they compare as plain strings and no
+   * timezone gets a chance to move a day.
+   *
+   * Both null means no bounds at all, which is what "All time" is.
+   */
+  const statsRange = useMemo(() => {
+    const key = (m) => m.format("YYYY-MM-DD");
+    const span = (a, b, label) => ({ from: key(a), to: key(b), label });
+
+    switch (statsPeriod) {
+      case "today": {
+        const d = moment();
+        return span(d, d, d.format("DD MMM YYYY"));
+      }
+      case "yesterday": {
+        const d = moment().subtract(1, "day");
+        return span(d, d, d.format("DD MMM YYYY"));
+      }
+      case "week": {
+        const a = moment().startOf("week");
+        const b = moment().endOf("week");
+        return span(a, b, a.format("DD MMM") + " – " + b.format("DD MMM YYYY"));
+      }
+      case "month": {
+        const a = moment().startOf("month");
+        return span(a, moment().endOf("month"), a.format("MMMM YYYY"));
+      }
+      case "year": {
+        const a = moment().startOf("year");
+        return span(a, moment().endOf("year"), a.format("YYYY"));
+      }
+      case "custom": {
+        const a = statsFrom ? moment(statsFrom) : null;
+        const b = statsTo ? moment(statsTo) : null;
+        if (!a && !b) return { from: null, to: null, label: "Pick a date range" };
+        if (a && b) return span(a, b, a.format("DD MMM YYYY") + " – " + b.format("DD MMM YYYY"));
+        if (a) return { from: key(a), to: null, label: "From " + a.format("DD MMM YYYY") };
+        return { from: null, to: key(b), label: "Up to " + b.format("DD MMM YYYY") };
+      }
+      case "all":
+        return { from: null, to: null, label: "All time" };
+      case "calendarMonth":
+      default: {
+        const a = moment(calendarDate).startOf("month");
+        return span(a, moment(calendarDate).endOf("month"), a.format("MMMM YYYY"));
+      }
+    }
+  }, [statsPeriod, statsFrom, statsTo, calendarDate]);
+
   const calendarStats = useMemo(() => {
-    const total = calendarVisible.length;
-    const confirmed = calendarVisible.filter(isConfirmed).length;
+    const { from, to } = statsRange;
+
+    /* With no bounds, every order counts - including the few that carry no
+       usable slot date at all. Those cannot belong to any month, so a dated
+       range has to leave them out; "All time" would be wrong to. */
+    const inRange =
+      !from && !to
+        ? calendarVisible
+        : calendarVisible.filter((o) =>
+            orderDates(o).some(
+              (d) => (!from || d >= from) && (!to || d <= to)
+            )
+          );
+
     return {
-      total,
-      confirmed,
+      total: inRange.length,
+      confirmed: inRange.filter(isConfirmed).length,
       /* Counted on the status itself rather than as "everything not
          confirmed", so a status added later is not silently filed here. */
-      cancelled: calendarVisible.filter(isCancelled).length,
-      value: calendarVisible.reduce((s, o) => s + amountOf(o), 0),
+      cancelled: inRange.filter(isCancelled).length,
+      value: inRange.reduce((s, o) => s + amountOf(o), 0),
     };
-  }, [calendarVisible]);
+  }, [calendarVisible, statsRange]);
+
+  /* Switching to Custom with nothing picked would read as "All time" until
+     the first date is chosen, which is not what picking Custom means. Start
+     it on the month already on screen instead. */
+  const onStatsPeriodChange = (value) => {
+    if (value === "custom" && !statsFrom && !statsTo) {
+      setStatsFrom(moment(calendarDate).startOf("month").toDate());
+      setStatsTo(moment(calendarDate).endOf("month").toDate());
+    }
+    setStatsPeriod(value);
+  };
 
   const calendarTiles = [
     {
@@ -404,6 +541,33 @@ const Orders = () => {
       .orders-datepicker-popper {
         z-index: 99999 !important;
       }
+      .ord-period {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+        position: relative;
+        z-index: 40;
+      }
+      .ord-period__label {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #6b7280;
+        margin: 0;
+      }
+      .ord-period__select {
+        width: auto;
+        min-width: 160px;
+      }
+      .ord-period__dates {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .ord-period__dates .form-control {
+        width: 130px;
+      }
       .orders-filter-card {
         overflow: visible !important;
         position: relative;
@@ -422,6 +586,15 @@ const Orders = () => {
           </p>
         </div>
         <div className="qc-head__actions">
+          {selectedOrders.length > 0 ? (
+            <BusyButton
+              variant="outline-danger"
+              className="eq-ghost"
+              onClick={handleDeleteSelected}
+            >
+              <FaTrashAlt /> Delete {selectedOrders.length}
+            </BusyButton>
+          ) : null}
           <Button className="eq-ghost" onClick={handleExport}>
             <FaFileExport /> Export
           </Button>
@@ -512,6 +685,60 @@ const Orders = () => {
       {/* ✅ Content */}
       {viewMode === "calendar" ? (
         <div className="qc">
+          <div className="ord-period">
+            <label className="ord-period__label" htmlFor="ord-period-select">
+              Counts for
+            </label>
+            <Form.Select
+              id="ord-period-select"
+              size="sm"
+              className="ord-period__select"
+              value={statsPeriod}
+              onChange={(e) => onStatsPeriodChange(e.target.value)}
+            >
+              <option value="calendarMonth">Calendar month</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="week">This week</option>
+              <option value="month">This month</option>
+              <option value="year">This year</option>
+              <option value="custom">Custom range</option>
+              <option value="all">All time</option>
+            </Form.Select>
+
+            {statsPeriod === "custom" ? (
+              <div className="ord-period__dates">
+                <DatePicker
+                  selected={statsFrom}
+                  onChange={setStatsFrom}
+                  selectsStart
+                  startDate={statsFrom}
+                  endDate={statsTo}
+                  placeholderText="From"
+                  className="form-control form-control-sm"
+                  dateFormat="dd-MM-yyyy"
+                  isClearable
+                  popperClassName="orders-datepicker-popper"
+                  popperPlacement="bottom-start"
+                />
+                <DatePicker
+                  selected={statsTo}
+                  onChange={setStatsTo}
+                  selectsEnd
+                  startDate={statsFrom}
+                  endDate={statsTo}
+                  minDate={statsFrom}
+                  placeholderText="To"
+                  className="form-control form-control-sm"
+                  dateFormat="dd-MM-yyyy"
+                  isClearable
+                  popperClassName="orders-datepicker-popper"
+                  popperPlacement="bottom-start"
+                />
+              </div>
+            ) : null}
+          </div>
+
           <div className="eq-stats">
             {calendarTiles.map((t) => (
               <div className={`eq-stat is-${t.tone}`} key={t.key}>
@@ -521,9 +748,7 @@ const Orders = () => {
                 <div className="eq-stat__body">
                   <span className="eq-stat__label">{t.label}</span>
                   <span className="eq-stat__value">{t.value}</span>
-                  <span className="eq-stat__hint">
-                    {moment(calendarDate).format("MMMM YYYY")}
-                  </span>
+                  <span className="eq-stat__hint">{statsRange.label}</span>
                 </div>
               </div>
             ))}
@@ -570,6 +795,17 @@ const Orders = () => {
             <Table striped bordered hover className="mb-0" style={{ fontSize: "0.85rem" }}>
               <thead style={{ backgroundColor: "#f8f9fa" }}>
                 <tr>
+                  <th style={{ width: 42 }}>
+                    <input
+                      type="checkbox"
+                      checked={
+                        paginatedOrders.length > 0 &&
+                        selectedOrders.length === paginatedOrders.length
+                      }
+                      onChange={handleSelectAll}
+                      aria-label="Select all on this page"
+                    />
+                  </th>
                   <th style={{ width: "10%" }}>Booking Date</th>
                   <th style={{ width: "15%" }}>Company Name</th>
                   <th style={{ width: "15%" }}>Executive Name</th>
@@ -587,6 +823,14 @@ const Orders = () => {
                     order.slots?.length > 0 ? order.slots[0].quoteDate : "";
                   return (
                     <tr key={order.id} style={{ verticalAlign: "middle" }}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={selectedOrders.includes(rowId(order))}
+                          onChange={() => handleSelectRow(rowId(order))}
+                          aria-label={"Select order " + (order.id || "")}
+                        />
+                      </td>
                       <td>{moment(order.bookingDate).format("DD-MM-YYYY")}</td>
                       <td>{order.companyName}</td>
                       <td>{order.executiveName}</td>
@@ -633,7 +877,7 @@ const Orders = () => {
 
                 {paginatedOrders.length === 0 && (
                   <tr>
-                    <td colSpan="8" className="text-center text-muted">
+                    <td colSpan="9" className="text-center text-muted">
                       No orders found.
                     </td>
                   </tr>
@@ -668,9 +912,21 @@ const Orders = () => {
         onConfirm={runDelete}
         busy={deleting}
         error={deleteError}
-        title="Delete this order?"
-        message="The order will be removed and the stock it was holding released. The quotation and enquiry behind it are kept."
-        confirmLabel="Delete order"
+        title={
+          (pendingDelete || []).length > 1
+            ? `Delete ${pendingDelete.length} orders?`
+            : "Delete this order?"
+        }
+        message={
+          (pendingDelete || []).length > 1
+            ? `${pendingDelete.length} orders will be removed and the stock they were holding released. The quotations and enquiries behind them are kept.`
+            : "The order will be removed and the stock it was holding released. The quotation and enquiry behind it are kept."
+        }
+        confirmLabel={
+          (pendingDelete || []).length > 1
+            ? `Delete ${pendingDelete.length}`
+            : "Delete order"
+        }
       />
     </Container>
   );
