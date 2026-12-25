@@ -29,7 +29,6 @@ import {
   FaRegCalendarAlt,
   FaClock,
   FaSyncAlt,
-  FaCommentDots,
   FaBan,
   FaPlus,
   FaBoxOpen,
@@ -44,6 +43,7 @@ import DatePicker from "react-datepicker";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import BusyButton from "../../components/BusyButton";
+import AddressEdit from "../../components/AddressEdit";
 
 /**
  * Availability for a set of products over a date range.
@@ -201,8 +201,30 @@ const OrderDetails = () => {
 
   const [currentUser, setCurrentUser] = useState("")
 
-  const [remarks, setRemarks] = useState("");
-  const [isSavingRemarks, setIsSavingRemarks] = useState(false);
+  /**
+   * Correct the order address without reopening the update form.
+   *
+   * The row is patched locally from the value the server echoes back, so the
+   * page does not refetch the whole order to show one changed line.
+   * Throwing keeps the editor open with the typing still in it.
+   */
+  const handleSaveAddress = async (address) => {
+    try {
+      const res = await axios.put(`${ApiURL}/order/updateAddress`, {
+        orderId: order?._id,
+        address,
+      });
+      const saved = res?.data?.address ?? address;
+      setOrder((prev) => (prev ? { ...prev, Address: saved } : prev));
+      toast.success("Address updated");
+    } catch (err) {
+      console.error("handleSaveAddress error:", err);
+      toast.error(
+        err?.response?.data?.message || "Failed to update address"
+      );
+      throw err;
+    }
+  };
 
   const [inventoryRows, setInventoryRows] = useState([]);
   /* The dates the inventory figures were fetched for, shown in the
@@ -347,31 +369,6 @@ const OrderDetails = () => {
 
     fetchCurrentUser();
   }, []);
-
-  useEffect(() => {
-    if (order) setRemarks(order?.remarks || "");
-  }, [order]);
-
-  const handleUpdateRemarks = async () => {
-    try {
-      if (!order?._id) return;
-
-      setIsSavingRemarks(true);
-
-      const res = await axios.put(`${ApiURL}/order/updateRemarks`, {
-        orderId: order._id,
-        remarks,
-      });
-
-      toast.success("Remarks updated!");
-      setOrder(res.data.updatedOrder); // keep UI in sync
-    } catch (err) {
-      console.error("handleUpdateRemarks error:", err);
-      toast.error(err?.response?.data?.message || "Failed to update remarks");
-    } finally {
-      setIsSavingRemarks(false);
-    }
-  };
 
   const handleRefurbishment = async () => {
     try {
@@ -1957,7 +1954,13 @@ const OrderDetails = () => {
                 )}
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>Venue address:</span>
-                  <span style={valueStyle}>{order.Address}</span>
+                  <span style={valueStyle}>
+                    <AddressEdit
+                      value={order.Address || ""}
+                      onSave={handleSaveAddress}
+                      disabled={pdfMode || order?.orderStatus === "cancelled"}
+                    />
+                  </span>
                 </div>
               </div>
 
@@ -1965,17 +1968,42 @@ const OrderDetails = () => {
                 <span className="od-pane__title">
                   <FaRupeeSign /> Cost Summary
                 </span>
+                {/* The quotation page calls the lines before any charge
+                    "Total amount", and this page called the same thing
+                    "Sub total" while using "Total" for what the quotation
+                    calls "Sub-Total" - the two screens meant the opposite
+                    thing by the same word. These follow the quotation. */}
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
-                  <span style={labelStyle}>Sub total:</span>
-                  <span style={valueStyle}>₹ {totalBeforeCharges || 0}</span>
-                  {/* <span style={valueStyle}>{order.Address}</span> */}
-
+                  <span style={labelStyle}>
+                    {discountAmount > 0
+                      ? "Total amount before discount:"
+                      : "Total amount:"}
+                  </span>
+                  <span style={valueStyle}>₹ {allProductsTotal || 0}</span>
                 </div>
+
+                {/* 588 of the 1,759 orders carry a discount, and it was
+                    taken off the figure above without ever being shown, so
+                    the lines did not add up to the total. */}
+                {discountAmount > 0 ? (
+                  <>
+                    <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
+                      <span style={labelStyle}>
+                        Discount ({Number(order?.discount || 0).toFixed(2)}%):
+                      </span>
+                      <span style={valueStyle}>- ₹ {discountAmount}</span>
+                    </div>
+                    <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
+                      <span style={labelStyle}>Total amount after discount:</span>
+                      <span style={valueStyle}>₹ {totalBeforeCharges || 0}</span>
+                    </div>
+                  </>
+                ) : null}
                 <div
                   className="mb-1"
                   style={{ display: "flex", gap: "10px", alignItems: "center" }}
                 >
-                  <span style={labelStyle}>Man power:</span>
+                  <span style={labelStyle}>Manpower Charge:</span>
 
                   {!isEditingManpower ? (
                     <>
@@ -2036,7 +2064,7 @@ const OrderDetails = () => {
                   )}
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
-                  <span style={labelStyle}>Transport: </span>
+                  <span style={labelStyle}>Transportation:</span>
                   <span style={valueStyle}>₹ {order.transportcharge}</span>
                 </div>
                 <div
@@ -2100,16 +2128,27 @@ const OrderDetails = () => {
                     </div>
                   )}
                 </div>
+                {/* Reupholestry is added into the total below and 25 orders
+                    carry one, so it was money appearing from nowhere. */}
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
-                  <span style={labelStyle}>Total:</span>
+                  <span style={labelStyle}>Reupholestry:</span>
+                  <span style={valueStyle}>
+                    ₹ {order?.refurbishmentAmount ?? 0}
+                  </span>
+                </div>
+
+                <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
+                  <span style={labelStyle}>Sub-Total:</span>
                   <span style={valueStyle}>₹ {totalAfterCharges || 'N/A'}</span>
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
-                  <span style={labelStyle}>GSt(18%):</span>
+                  <span style={labelStyle}>
+                    GST ({Number(order?.GST || 0).toFixed(2)}%):
+                  </span>
                   <span style={valueStyle}>₹ {gstAmount || 'N/A'}</span>
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
-                  <span style={labelStyle}>Grand Total: </span>
+                  <span style={labelStyle}>Grand Total:</span>
                   {/* <span style={valueStyle}>₹ {grandTotal}</span> */}
                   <span style={valueStyle}>₹ {order?.GrandTotal || "N/A"}</span>
                 </div>
@@ -2667,50 +2706,6 @@ const OrderDetails = () => {
             </div>
 
 
-            <>
-              {/* ✅ Remarks input (above Pay/Cancel) */}
-              <div
-                className="mt-3"
-                style={{
-                  background: "#fff",
-                  border: "1px solid #e9ecef",
-                  borderRadius: 10,
-                  padding: 12,
-                }}
-              >
-                <div className="od-sec__title od-sec__title--tight">
-                  <FaCommentDots /> Remarks
-                </div>
-
-                <div className="d-flex flex-wrap gap-2 align-items-start">
-                  <Form.Control
-                    as="textarea"
-                    rows={2}
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="Type remarks for this order..."
-                    style={{ minWidth: 260, flex: 1, resize: "none" }}
-                    disabled={order?.orderStatus === "cancelled" || isSavingRemarks}
-                  />
-
-                  <BusyButton
-                    className="eq-primary"
-                    onClick={handleUpdateRemarks}
-                    disabled={order?.orderStatus === "cancelled" || isSavingRemarks}
-                    style={{ minWidth: 120 }}
-                  >
-                    {isSavingRemarks ? (
-                      <span className="d-flex align-items-center gap-2">
-                        <Spinner size="sm" animation="border" />
-                        Updating
-                      </span>
-                    ) : (
-                      "Update"
-                    )}
-                  </BusyButton>
-                </div>
-              </div>
-            </>
 
 
 
@@ -2784,7 +2779,7 @@ const OrderDetails = () => {
             ) : null}
 
             <div className="table-responsive">
-              <Table bordered hover responsive size="sm" style={{ background: "#fff", fontSize: 13 }}>
+              <Table bordered hover size="sm" style={{ background: "#fff", fontSize: 13 }}>
                 <thead className="table-light">
                   <tr>
                     <th style={{ width: 70 }}>#</th>

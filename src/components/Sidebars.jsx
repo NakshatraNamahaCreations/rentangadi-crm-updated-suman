@@ -22,6 +22,28 @@ import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { ApiURL } from "../api";
 import { toneForPath } from "../config/pageTones";
+import { MENU_ITEMS, readPermissions } from "../permissions";
+
+/* Icons live here rather than in the shared list, which the router also
+   reads and which has no business importing React components. Keyed by
+   path: two entries share the "quotation" key, but every path is unique. */
+const ICONS = {
+  "/dashboard": MdDashboard,
+  "/enquiry-list": MdOutlineSupportAgent,
+  "/enquiry-calender": FaCalendarAlt,
+  "/quotation": FaFileInvoiceDollar,
+  "/qt-calender": FaCalendarAlt,
+  "/orders": FaShoppingBag,
+  "/client": FaUserFriends,
+  "/product-management": FaBoxOpen,
+  "/inventory-product-list": MdInventory,
+  "/master": FaClipboardList,
+  "/banner": FaTags,
+  "/damaged-products": FaExclamationTriangle,
+  "/reports": FaChartLine,
+  "/terms-conditions": FaFileContract,
+  "/settings": FaCog,
+};
 
 const Sidebars = ({ isOpen = false, onClose = () => { } }) => {
   const [userAccess, setUserAccess] = useState({});
@@ -29,54 +51,15 @@ const Sidebars = ({ isOpen = false, onClose = () => { } }) => {
   const token = sessionStorage.getItem("token");
 
   const menuItems = useMemo(
-    () => [
-      { key: "dashboard", name: "Dashboard", path: "/dashboard", icon: MdDashboard, group: "" },
-
-      { key: "enquiryList", name: "Enquiry List", path: "/enquiry-list", icon: MdOutlineSupportAgent, group: "Sales" },
-      { key: "enquiryCalendar", name: "Enquiry Calendar", path: "/enquiry-calender", icon: FaCalendarAlt, group: "Sales" },
-      { key: "quotation", name: "Quotation", path: "/quotation", icon: FaFileInvoiceDollar, group: "Sales" },
-
-      // ✅ Quotation Calendar should depend on quotation permission
-      { key: "quotation", name: "Quotation Calendar", path: "/qt-calender", icon: FaCalendarAlt, group: "Sales" },
-
-      { key: "orders", name: "Orders", path: "/orders", icon: FaShoppingBag, group: "Sales" },
-      { key: "clients", name: "Clients", path: "/client", icon: FaUserFriends, group: "Sales" },
-
-      { key: "productManagement", name: "Product Management", path: "/product-management", icon: FaBoxOpen, group: "Catalogue" },
-      { key: "inventoryProductList", name: "Inventory Product List", path: "/inventory-product-list", icon: MdInventory, group: "Catalogue" },
-      { key: "master", name: "Master", path: "/master", icon: FaClipboardList, group: "Catalogue" },
-      { key: "banner", name: "Banner", path: "/banner", icon: FaTags, group: "Catalogue" },
-      { key: "damagedAndLost", name: "Damaged/Lost", path: "/damaged-products", icon: FaExclamationTriangle, group: "Catalogue" },
-
-      // { key: "paymentReport", name: "Payment Report", path: "/payment-report", icon: FaChartBar, group: "Reports" },
-      { key: "reports", name: "Reports", path: "/reports", icon: FaChartLine, group: "Reports" },
-
-      { key: "termsAndConditions", name: "Terms & Conditions", path: "/terms-conditions", icon: FaFileContract, group: "Settings" },
-      { key: "settings", name: "Settings", path: "/settings", icon: FaCog, group: "Settings" },
-    ],
+    () => MENU_ITEMS.map((item) => ({ ...item, icon: ICONS[item.path] })),
     []
   );
-
-  const safeParsePermissions = () => {
-    try {
-      const stored = sessionStorage.getItem("permissions");
-      if (!stored) return null;
-
-      const parsed = JSON.parse(stored);
-      const perms = parsed?.data && typeof parsed.data === "object" ? parsed.data : parsed;
-
-      return perms && typeof perms === "object" ? perms : null;
-    } catch (err) {
-      console.error("safeParsePermissions error:", err);
-      return null;
-    }
-  };
 
   useEffect(() => {
     const fetchAdminPermissions = async () => {
       try {
         // ✅ 1) read from session first
-        const cached = safeParsePermissions();
+        const cached = readPermissions();
         if (cached) {
           setUserAccess(cached);
           return;

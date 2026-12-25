@@ -46,6 +46,7 @@ import moment from "moment";
 import PendingQuotationsModal from "../../components/PendingQuotationsModal";
 import BlockedOrdersModal from "../../components/BlockedOrdersModal";
 import BusyButton from "../../components/BusyButton";
+import AddressEdit from "../../components/AddressEdit";
 
 const EnquiryDetails = () => {
   const { id } = useParams();
@@ -61,6 +62,31 @@ const EnquiryDetails = () => {
   const [gst, setGst] = useState("18");
   const [roundOff, setRoundOff] = useState("");
   const [enquiry, setEnquiry] = useState(null);
+  /**
+   * Correct the enquiry address without reopening the update form.
+   *
+   * The row is patched locally from the value the server echoes back, so the
+   * page does not refetch the whole enquiry to show one changed line.
+   * Throwing keeps the editor open with the typing still in it.
+   */
+  const handleSaveAddress = async (address) => {
+    try {
+      const res = await axios.put(`${ApiURL}/enquiry/updateAddress`, {
+        enquiryId: enquiry?._id,
+        address,
+      });
+      const saved = res?.data?.address ?? address;
+      setEnquiry((prev) => (prev ? { ...prev, address: saved } : prev));
+      toast.success("Address updated");
+    } catch (err) {
+      console.error("handleSaveAddress error:", err);
+      toast.error(
+        err?.response?.data?.message || "Failed to update address"
+      );
+      throw err;
+    }
+  };
+
   const [filteredProducts, setFilteredProducts] = useState([]);
 
   // Add Product Modal State
@@ -760,85 +786,116 @@ const EnquiryDetails = () => {
         </Dropdown>
       </div>
 
-      <Row>
-        {/* Left: Enquiry Details */}
-        <Col md={5} lg={4}>
-          <Card className="mb-4 shadow-sm" style={{ borderRadius: 16, fontSize: 13 }}>
-            <Card.Body>
-              <div className="enq-client">
-                <span className="enq-client__avatar" aria-hidden="true">
-                  <FaBuilding />
-                </span>
-                <div className="enq-client__main">
-                  <h5 className="enq-client__name">{displayClientName}</h5>
-                  {enquiry?.category ? (
-                    <span className="enq-tag">{enquiry.category}</span>
-                  ) : null}
-                </div>
+      {/**
+       * Enquiry header, across the page rather than down a narrow column.
+       *
+       * It was a `md={5} lg={4}` column beside the product table. The card
+       * holds seven short fields, so it ran out of content a third of the
+       * way down the page and left a tall blank strip next to a table that
+       * was being squeezed into the remaining two thirds. As a grid it says
+       * the same thing in two rows and hands the table the whole width.
+       */}
+      <Card className="mb-3 shadow-sm enq-head-card">
+        <Card.Body>
+          <div className="enq-headrow">
+            <div className="enq-client">
+              <span className="enq-client__avatar" aria-hidden="true">
+                <FaBuilding />
+              </span>
+              <div className="enq-client__main">
+                <h5 className="enq-client__name">{displayClientName}</h5>
+                {enquiry?.category ? (
+                  <span className="enq-tag">{enquiry.category}</span>
+                ) : null}
               </div>
-              <hr className="enq-rule" />
-              <div className="mb-2 d-flex align-items-center">
-                <FaUser className="me-2" />
-                <span style={{ fontWeight: 600 }}>Executive:</span>
-                <span className="ms-2">{displayExecutiveName}</span>
+            </div>
+
+            <div className="enq-actions">
+              <Link
+                to={`/edit-enquiry/${enquiry?._id || id}`}
+                className="enq-action"
+              >
+                <FaEdit /> Edit
+              </Link>
+              {displayClientNo && displayClientNo !== "N/A" ? (
+                <a href={`tel:${displayClientNo}`} className="enq-action">
+                  <FaPhone /> Call
+                </a>
+              ) : null}
+            </div>
+          </div>
+
+          <hr className="enq-rule" />
+
+          <div className="enq-meta">
+            <div className="enq-meta__item">
+              <FaUser />
+              <div>
+                <span className="enq-meta__k">Executive</span>
+                <span className="enq-meta__v">{displayExecutiveName}</span>
               </div>
-              <div className="mb-2 d-flex align-items-center">
-                <FaPhone className="me-2" />
-                <span style={{ fontWeight: 600 }}>Contact:</span>
-                <span className="ms-2">{displayClientNo}</span>
+            </div>
+
+            <div className="enq-meta__item">
+              <FaPhone />
+              <div>
+                <span className="enq-meta__k">Contact</span>
+                <span className="enq-meta__v">{displayClientNo}</span>
               </div>
-              <div className="mb-2 d-flex align-items-center">
-                <FaCalendarAlt className="me-2" />
-                <span style={{ fontWeight: 600 }}>Enquiry Date:</span>
-                <span className="ms-2">
+            </div>
+
+            <div className="enq-meta__item">
+              <FaCalendarAlt />
+              <div>
+                <span className="enq-meta__k">Enquiry Date</span>
+                <span className="enq-meta__v">
                   {moment(enquiry?.createdAt).format("DD-MM-YYYY")}
                 </span>
               </div>
-              <div className="mb-2 d-flex align-items-center">
-                <FaCalendarAlt className="me-2" />
-                <span style={{ fontWeight: 600 }}>Delivery Date:</span>
-                <span className="ms-2">{enquiry?.enquiryDate}</span>
-              </div>
-              <div className="mb-2 d-flex align-items-center">
-                <FaCalendarAlt className="me-2" />
-                <span style={{ fontWeight: 600 }}>Dismantle Date:</span>
-                <span className="ms-2">{enquiry?.endDate}</span>
-              </div>
-              <div className="mb-2 d-flex align-items-center">
-                <FaClock className="me-2" />
-                <span style={{ fontWeight: 600 }}>Slot:</span>
-                <span className="ms-2">{enquiry?.enquiryTime}</span>
-              </div>
-              <div className="mb-2 d-flex">
-                <FaMapMarkerAlt className="me-2 mt-1 flex-shrink-0" />
-                <div>
-                  <span style={{ fontWeight: 600 }}>Address:</span>
-                  <div style={{ fontSize: 12, color: "#555" }}>
-                    {enquiry?.address || enquiry?.placeaddress || "N/A"}
-                  </div>
-                </div>
-              </div>
+            </div>
 
-              <div className="enq-actions">
-                <Link
-                  to={`/edit-enquiry/${enquiry?._id || id}`}
-                  className="enq-action"
-                >
-                  <FaEdit /> Edit
-                </Link>
-                {displayClientNo && displayClientNo !== "N/A" ? (
-                  <a href={`tel:${displayClientNo}`} className="enq-action">
-                    <FaPhone /> Call
-                  </a>
-                ) : null}
+            <div className="enq-meta__item">
+              <FaCalendarAlt />
+              <div>
+                <span className="enq-meta__k">Delivery Date</span>
+                <span className="enq-meta__v">{enquiry?.enquiryDate}</span>
               </div>
-            </Card.Body>
-          </Card>
+            </div>
 
-        </Col>
+            <div className="enq-meta__item">
+              <FaCalendarAlt />
+              <div>
+                <span className="enq-meta__k">Dismantle Date</span>
+                <span className="enq-meta__v">{enquiry?.endDate}</span>
+              </div>
+            </div>
 
-        {/* Right: Product Details */}
-        <Col md={7} lg={8}>
+            <div className="enq-meta__item">
+              <FaClock />
+              <div>
+                <span className="enq-meta__k">Slot</span>
+                <span className="enq-meta__v">{enquiry?.enquiryTime}</span>
+              </div>
+            </div>
+
+            {/* The one field that runs long, so it gets two tracks. */}
+            <div className="enq-meta__item enq-meta__item--wide">
+              <FaMapMarkerAlt />
+              <div>
+                <span className="enq-meta__k">Address</span>
+                <span className="enq-meta__v">
+                  <AddressEdit
+                    value={enquiry?.address || enquiry?.placeaddress || ""}
+                    onSave={handleSaveAddress}
+                    placeholder="N/A"
+                  />
+                </span>
+              </div>
+            </div>
+          </div>
+        </Card.Body>
+      </Card>
+
           <div className="enq-tabs" role="tablist">
             <button
               type="button"
@@ -1097,173 +1154,6 @@ const EnquiryDetails = () => {
             </Card.Body>
           </Card>
 
-          {/**
-           * Inventory, on the page rather than behind a tab.
-           *
-           * It was a third tab, which meant the stock position of the very
-           * products listed above it was one click away and easy to miss.
-           * Nothing extra is fetched to show it here: /inventory/filter is
-           * called once when the enquiry loads and already fills both this
-           * table and the confirm table above, so this is the same data that
-           * was already in the page, now visible without hunting for it.
-           */}
-          <div ref={inventoryRef}>
-          <Card className="shadow-sm mb-4" style={{ borderRadius: 14 }}>
-            <Card.Body>
-              <div className="d-flex align-items-center justify-content-between mb-2">
-                <div className="d-flex align-items-center gap-2">
-                  <FaBoxOpen />
-                  <h5 style={{ margin: 0, fontWeight: 800 }}>Inventory </h5>
-                </div>
-
-                <BusyButton
-                  size="sm"
-                  variant="outline-secondary"
-                  onClick={fetchFilteredInventory}
-                  disabled={inventoryLoading}
-                >
-                  {inventoryLoading ? "Refreshing..." : "Refresh"}
-                </BusyButton>
-              </div>
-
-              {inventoryError ? (
-                <Alert variant="danger" className="mb-2">
-                  {inventoryError}
-                </Alert>
-              ) : null}
-
-              {inventoryLoading ? (
-                <div className="py-4 text-center">
-                  <Spinner animation="border" size="sm" />{" "}
-                  <span className="ms-2">Loading inventory...</span>
-                </div>
-              ) : (
-                <Table
-                  bordered
-                  hover
-                  responsive
-                  size="sm"
-                  style={{ background: "#fff", fontSize: 13 }}
-                >
-                  <thead className="table-light">
-                    <tr>
-                      <th style={{ width: 70 }}>#</th>
-                      <th>Product</th>
-                      <th style={{ width: 90 }}>Icon</th>
-                      <th style={{ width: 160 }}>Available Stock</th>
-                      <th style={{ width: 160 }}>Blocked</th>
-                      <th style={{ width: 160 }}>Under Quotations</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inventoryRows?.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="text-center text-muted">
-                          No inventory data found.
-                        </td>
-                      </tr>
-                    ) : (
-                      inventoryRows.map((row, idx) => {
-                        const iconFile = getProductIconById(row.productId);
-                        const iconUrl = iconFile ? `${iconFile}` : "";
-                        const name = getProductNameById(row.productId, row.productName);
-
-                        return (
-                          <tr key={`${row.productId}-${idx}`}>
-                            <td>{idx + 1}</td>
-
-                            <td style={{ fontWeight: 600 }}>{name}</td>
-                            <td>
-                              {iconUrl ? (
-                                <img
-                                  src={iconUrl}
-                                  alt={name}
-                                  style={{
-                                    width: 44,
-                                    height: 44,
-                                    borderRadius: 10,
-                                    objectFit: "cover",
-                                    border: "1px solid #eee",
-                                    background: "#fafafa",
-                                  }}
-                                  onError={(e) => {
-                                    e.currentTarget.style.display = "none";
-                                  }}
-                                />
-                              ) : (
-                                <div
-                                  style={{
-                                    width: 44,
-                                    height: 44,
-                                    borderRadius: 10,
-                                    background: "#f1f3f5",
-                                    border: "1px solid #eee",
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    fontWeight: 800,
-                                    color: "#666",
-                                  }}
-                                  title="No Icon"
-                                >
-                                  {String(name || "P").slice(0, 1).toUpperCase()}
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              <span>
-                                {row.availableStock}
-                              </span>
-                            </td>
-                            <td>
-                              {Number(row.reservedStock) > 0 ? (
-                                <button
-                                  type="button"
-                                  className="uq-link"
-                                  title="See which orders are holding this product"
-                                  onClick={() => setBlockedOrdersRow(row)}
-                                >
-                                  {row.reservedStock}
-                                </button>
-                              ) : (
-                                <span className="uq-plain">0</span>
-                              )}
-                            </td>
-                            <td
-                              style={
-                                row.availableStock < row.pendingQuotationQty
-                                  ? { color: "#D97706", fontWeight: 700 }
-                                  : {}
-                              }
-                            >
-                              {Number(row.pendingQuotationQty) > 0 ? (
-                                <button
-                                  type="button"
-                                  className={
-                                    "uq-link" +
-                                    (row.availableStock < row.pendingQuotationQty
-                                      ? " is-over"
-                                      : "")
-                                  }
-                                  title="See which quotations hold this product"
-                                  onClick={() => setUnderQuotationsRow(row)}
-                                >
-                                  {row.pendingQuotationQty}
-                                </button>
-                              ) : (
-                                <span className="uq-plain">0</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </Table>
-              )}
-            </Card.Body>
-          </Card>
-          </div>
           </div>
 
           <div style={{ display: tab === "quotation" ? "block" : "none" }}>
@@ -1312,8 +1202,164 @@ const EnquiryDetails = () => {
               </Card.Body>
             </Card>
           </div>
-        </Col>
-      </Row>
+
+      {/**
+       * Inventory, on the page rather than behind a tab, and across the full
+       * width rather than inside the right-hand column.
+       *
+       * It was a third tab, which meant the stock position of the very
+       * products listed above it was one click away and easy to miss.
+       * Nothing extra is fetched to show it here: /inventory/filter is
+       * called once when the enquiry loads and already fills both this
+       * table and the confirm table above, so this is the same data that
+       * was already in the page, now visible without hunting for it.
+       *
+       * In the column it had about half the page to work with, which wrapped
+       * "Luxe Golden Chair (Rani Pink, Baby Pink & White)" over seven lines
+       * while the left column beside it stood empty. Kept on `display` rather
+       * than unmounted so `inventoryRef` stays scrollable.
+       */}
+      <div
+        ref={inventoryRef}
+        style={{ display: tab === "products" ? "block" : "none" }}
+      >
+        <Card className="shadow-sm mb-4" style={{ borderRadius: 14 }}>
+          <Card.Body>
+            <div className="d-flex align-items-center justify-content-between mb-2">
+              <div className="d-flex align-items-center gap-2">
+                <FaBoxOpen />
+                <h5 style={{ margin: 0, fontWeight: 800 }}>Inventory</h5>
+              </div>
+
+              <BusyButton
+                size="sm"
+                variant="outline-secondary"
+                onClick={fetchFilteredInventory}
+                disabled={inventoryLoading}
+              >
+                {inventoryLoading ? "Refreshing..." : "Refresh"}
+              </BusyButton>
+            </div>
+
+            {inventoryError ? (
+              <Alert variant="danger" className="mb-2">
+                {inventoryError}
+              </Alert>
+            ) : null}
+
+            {inventoryLoading ? (
+              <div className="py-4 text-center">
+                <Spinner animation="border" size="sm" />{" "}
+                <span className="ms-2">Loading inventory...</span>
+              </div>
+            ) : (
+              <Table bordered hover responsive size="sm" className="enq-inv">
+                <thead className="table-light">
+                  <tr>
+                    <th style={{ width: 52 }}>#</th>
+                    <th>Product</th>
+                    <th className="enq-inv__num">Available Stock</th>
+                    <th className="enq-inv__num">Blocked</th>
+                    <th className="enq-inv__num">Under Quotations</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inventoryRows?.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center text-muted">
+                        No inventory data found.
+                      </td>
+                    </tr>
+                  ) : (
+                    inventoryRows.map((row, idx) => {
+                      const iconFile = getProductIconById(row.productId);
+                      const iconUrl = iconFile ? `${iconFile}` : "";
+                      const name = getProductNameById(row.productId, row.productName);
+
+                      return (
+                        <tr key={`${row.productId}-${idx}`}>
+                          <td>{idx + 1}</td>
+
+                          {/* Icon and name in one cell. The icon had a column
+                              90px wide to itself while the name, in a column
+                              of its own, wrapped a word per line. */}
+                          <td>
+                            <div className="inv-prod">
+                              {iconUrl ? (
+                                <img
+                                  src={iconUrl}
+                                  alt={name}
+                                  className="inv-prod__icon"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                  }}
+                                />
+                              ) : (
+                                <div
+                                  className="inv-prod__icon inv-prod__icon--none"
+                                  title="No Icon"
+                                >
+                                  {String(name || "P").slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                              <span className="inv-prod__name">{name}</span>
+                            </div>
+                          </td>
+
+                          <td className="enq-inv__num">{row.availableStock}</td>
+
+                          <td className="enq-inv__num">
+                            {Number(row.reservedStock) > 0 ? (
+                              <button
+                                type="button"
+                                className="uq-link"
+                                title="See which orders are holding this product"
+                                onClick={() => setBlockedOrdersRow(row)}
+                              >
+                                {row.reservedStock}
+                              </button>
+                            ) : (
+                              <span className="uq-plain">0</span>
+                            )}
+                          </td>
+
+                          <td
+                            className="enq-inv__num"
+                            style={
+                              row.availableStock < row.pendingQuotationQty
+                                ? { color: "#D97706", fontWeight: 700 }
+                                : {}
+                            }
+                          >
+                            {Number(row.pendingQuotationQty) > 0 ? (
+                              <button
+                                type="button"
+                                className={
+                                  "uq-link" +
+                                  (row.availableStock < row.pendingQuotationQty
+                                    ? " is-over"
+                                    : "")
+                                }
+                                title="See which quotations hold this product"
+                                onClick={() => setUnderQuotationsRow(row)}
+                              >
+                                {row.pendingQuotationQty}
+                              </button>
+                            ) : (
+                              <span className="uq-plain">0</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </Table>
+            )}
+          </Card.Body>
+        </Card>
+      </div>
+
 
       {/* ---- Summary + status: full width, so a short tab panel above
            does not leave a tall empty column ---- */}

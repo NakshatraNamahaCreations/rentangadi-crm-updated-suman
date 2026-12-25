@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
+import PermissionGate from "./components/PermissionGate";
+import { landingPath, readPermissions } from "./permissions";
 import { Toaster } from "react-hot-toast";
 import "./App.css";
 import "react-calendar/dist/Calendar.css";
@@ -92,8 +94,15 @@ function App() {
             return {};
           }
         })()}>
+          <PermissionGate>
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            {/* Signing in lands on the first page this account may open.
+                It was always the Dashboard, which a warehouse login could
+                read in full while its menu showed only Orders. */}
+            <Route
+              path="/"
+              element={<Navigate to={landingPath(readPermissions()) || "/dashboard"} replace />}
+            />
             {/* <Route path="/admin-rights" element={<AdminRights />} /> */}
             {/* <Route path="/admin-details/:id" element={<AdminDetails />} /> */}
             {/* <Route path="/executive-management" element={<ExecutiveManagement />} /> */}
@@ -129,12 +138,13 @@ function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/damaged-products" element={<DamagedProductList />} />
             {/* Redirect /login to dashboard if already logged in */}
-            <Route path="/login" element={<Navigate to="/" />} />
+            <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="/quotation/invoice/:id" element={<QuotationInvoice />} />
             <Route path="/order-pdf/:id" element={<OrderInvoice />} />
             <Route path="/settings" element={<AdminManagement />} />
 
           </Routes>
+          </PermissionGate>
         </Layout>
       ) : (
         <Routes>

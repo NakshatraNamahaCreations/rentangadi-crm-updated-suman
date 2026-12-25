@@ -33,7 +33,15 @@ const quoteSaysSent = (q) =>
 const quoteSaysCancelled = (q) =>
   String(q?.status || "").toLowerCase() === "cancelled";
 
-const amountOf = (q) => Number(q?.GrandTotal ?? q?.grandTotal) || 0;
+const grandTotalOf = (q) => Number(q?.GrandTotal ?? q?.grandTotal) || 0;
+
+/* Before tax, so a quotation reads the same here as it does on the list it
+   was opened from. See the note on the order list. */
+const amountOf = (q) => {
+  const gross = grandTotalOf(q);
+  const rate = Number(q?.GST) || 0;
+  return rate > 0 ? Math.round(gross / (1 + rate / 100)) : gross;
+};
 
 const inr = (n) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(
@@ -170,7 +178,8 @@ const QuotationCalendar = () => {
         "Event Date": q?.quoteDate || "",
         "Time Slot": q?.quoteTime || "",
         Executive: q?.executivename || "",
-        "Grand Total": amountOf(q),
+        Subtotal: amountOf(q),
+        "Grand Total (incl. GST)": grandTotalOf(q),
         Status: isSent(q) ? "Confirmed" : "Pending",
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
@@ -178,7 +187,7 @@ const QuotationCalendar = () => {
       XLSX.utils.book_append_sheet(wb, ws, "Quotations");
       ws["!cols"] = [
         { wch: 5 }, { wch: 14 }, { wch: 28 }, { wch: 13 },
-        { wch: 22 }, { wch: 18 }, { wch: 14 }, { wch: 10 },
+        { wch: 22 }, { wch: 18 }, { wch: 14 }, { wch: 22 }, { wch: 10 },
       ];
       XLSX.writeFile(wb, `quotations-${cursor.format("YYYY-MM")}.xlsx`);
     } catch (error) {

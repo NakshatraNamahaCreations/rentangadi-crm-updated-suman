@@ -44,7 +44,26 @@ const isConfirmed = (order) =>
 const isCancelled = (order) =>
   String(order?.orderStatus || "").toLowerCase() === "cancelled";
 
-const amountOf = (order) => Number(order?.GrandTotal ?? order?.grandTotal) || 0;
+const grandTotalOf = (order) =>
+  Number(order?.GrandTotal ?? order?.grandTotal) || 0;
+
+/**
+ * What the booking is worth before tax.
+ *
+ * GrandTotal is stored with GST already inside it, and GST is the rate - 18
+ * on every one of the 1,751 orders sampled, never a rupee amount (enquiries
+ * store theirs the other way round, which is why this cannot be shared with
+ * the enquiry list). The screens asked for the figure before tax, so the
+ * rate comes back off here and nowhere else.
+ *
+ * No rate on the row means nothing can be taken off, and the gross figure is
+ * a better answer than a wrong one.
+ */
+const amountOf = (order) => {
+  const gross = grandTotalOf(order);
+  const rate = Number(order?.GST) || 0;
+  return rate > 0 ? Math.round(gross / (1 + rate / 100)) : gross;
+};
 
 
 const toDDMMYYYY = (d) => {
@@ -248,7 +267,7 @@ const Orders = () => {
               ...order,
               companyName: order.clientName,
               executiveName: order.executivename,
-              grandTotal: order.GrandTotal,
+              grandTotal: amountOf(order),
               bookingDate: order.createdAt,
               slots: slotsWithQuoteDates,
               address: order.Address,
@@ -486,14 +505,17 @@ const Orders = () => {
             .map((d) => moment(d, "YYYY-MM-DD").format("DD-MM-YYYY"))
             .join(", "),
           Address: o.address || "",
-          "Grand Total": amountOf(o),
+          /* Both, and labelled: the screen shows the first, and the
+             second is what the invoice is actually for. */
+          Subtotal: amountOf(o),
+          "Grand Total (incl. GST)": grandTotalOf(o),
           Status: o.orderStatus || "",
         })
       );
       const ws = XLSX.utils.json_to_sheet(rows);
       ws["!cols"] = [
         { wch: 5 }, { wch: 28 }, { wch: 18 }, { wch: 14 },
-        { wch: 26 }, { wch: 34 }, { wch: 14 }, { wch: 12 },
+        { wch: 26 }, { wch: 34 }, { wch: 14 }, { wch: 22 }, { wch: 12 },
       ];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Orders");
@@ -809,7 +831,9 @@ const Orders = () => {
                   <th style={{ width: "10%" }}>Booking Date</th>
                   <th style={{ width: "15%" }}>Company Name</th>
                   <th style={{ width: "15%" }}>Executive Name</th>
-                  <th style={{ width: "10%" }}>Grand Total</th>
+                  <th style={{ width: "10%" }} title="Before GST">
+                    Subtotal
+                  </th>
                   <th style={{ width: "10%" }}>Event Date</th>
                   <th style={{ width: "25%" }}>Address</th>
                   <th style={{ width: "10%" }}>Status</th>

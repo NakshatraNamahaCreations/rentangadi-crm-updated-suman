@@ -42,7 +42,15 @@ const quoteSaysCancelled = (q) =>
 const quoteSaysSent = (q) =>
   String(q?.status || "").toLowerCase() === "send";
 
-const amountOf = (q) => Number(q?.GrandTotal ?? q?.grandTotal) || 0;
+const grandTotalOf = (q) => Number(q?.GrandTotal ?? q?.grandTotal) || 0;
+
+/* Before tax. GrandTotal has GST inside it and GST is the rate, 18 on every
+   one of the 1,835 quotations sampled. See the same note on the order list. */
+const amountOf = (q) => {
+  const gross = grandTotalOf(q);
+  const rate = Number(q?.GST) || 0;
+  return rate > 0 ? Math.round(gross / (1 + rate / 100)) : gross;
+};
 
 const inr = (n) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(
@@ -383,7 +391,8 @@ const Quotation = () => {
         "Time Slot": q?.quoteTime || "",
         Executive: q?.executivename || "",
         "GST %": q?.GST ?? "",
-        "Grand Total": amountOf(q),
+        Subtotal: amountOf(q),
+        "Grand Total (incl. GST)": grandTotalOf(q),
         Status: isCancelled(q) ? "Cancelled" : isSent(q) ? "Confirmed" : "Pending",
       }));
       const worksheet = XLSX.utils.json_to_sheet(rows);
@@ -391,7 +400,8 @@ const Quotation = () => {
       XLSX.utils.book_append_sheet(workbook, worksheet, "Quotations");
       worksheet["!cols"] = [
         { wch: 5 }, { wch: 14 }, { wch: 28 }, { wch: 13 },
-        { wch: 22 }, { wch: 18 }, { wch: 8 }, { wch: 14 }, { wch: 10 },
+        { wch: 22 }, { wch: 18 }, { wch: 8 }, { wch: 14 },
+        { wch: 22 }, { wch: 10 },
       ];
       XLSX.writeFile(workbook, `quotations-${moment().format("YYYY-MM-DD")}.xlsx`);
     } catch (error) {
@@ -625,7 +635,9 @@ const Quotation = () => {
                   <th>Event Date</th>
                   <th>Executive</th>
                   <th className="text-end">GST</th>
-                  <th className="text-end">Grand Total</th>
+                  <th className="text-end" title="Before GST">
+                    Subtotal
+                  </th>
                   <th>Status</th>
                   <th className="text-end">Actions</th>
                 </tr>

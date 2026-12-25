@@ -461,12 +461,21 @@ export default function OrderInvoice() {
       // ✅ Remarks (only if exists)
       const remarks = order?.remarks?.trim();
       if (remarks) {
-        // move to next line after notes
         let remY = currentY + 10;
 
-        // if not enough space, add page
-        const needed = 20 + 60; // title + some text space
-        if (remY + needed > pageHeight - 40) {
+        /* The note carries the colour details as well now, so it can run to
+           more lines than the page has room for. The text is wrapped first
+           and drawn a line at a time, so a long list breaks onto the next
+           page instead of being clipped off the bottom of this one. */
+        doc.setFontSize(9);
+        doc.setFont("helvetica", "normal");
+        const remText = doc.splitTextToSize(remarks, usableWidth);
+
+        const lineH = 12;
+        const bottom = pageHeight - 40;
+
+        /* Keep the heading with at least its first line. */
+        if (remY + 14 + lineH > bottom) {
           doc.addPage();
           remY = 40;
         }
@@ -478,11 +487,19 @@ export default function OrderInvoice() {
         doc.setFontSize(9);
         doc.setFont("helvetica", "normal");
 
-        const remText = doc.splitTextToSize(remarks, usableWidth);
-        doc.text(remText, margins.left, remY + 14);
+        let lineY = remY + 14;
+        for (const line of remText) {
+          if (lineY > bottom) {
+            doc.addPage();
+            lineY = 40;
+            doc.setFontSize(9);
+            doc.setFont("helvetica", "normal");
+          }
+          doc.text(line, margins.left, lineY);
+          lineY += lineH;
+        }
 
-        // update currentY if you ever add more content later
-        currentY = remY + 14 + remText.length * 12;
+        currentY = lineY;
       }
 
       const filename = buildFilename([

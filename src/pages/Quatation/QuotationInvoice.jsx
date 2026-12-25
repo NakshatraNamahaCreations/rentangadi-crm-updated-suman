@@ -494,7 +494,7 @@ const QuotationInvoice = () => {
   };
 
   return (
-    <div className="container my-5">
+    <div className="container my-5 invoice-scroll">
       <BusyButton
         onClick={handleDownloadPDF}
         variant="success"

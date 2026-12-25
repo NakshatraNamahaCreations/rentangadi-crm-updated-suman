@@ -10,6 +10,8 @@ import {
   FaFileExport,
   FaUndo,
   FaPlay,
+  FaSearch,
+  FaTimes,
 } from "react-icons/fa";
 import { Bar } from "react-chartjs-2";
 import {
@@ -20,6 +22,7 @@ import {
   Tooltip,
   Legend,
 } from "chart.js";
+import Select from "react-select";
 import axios from "axios";
 import moment from "moment";
 import * as XLSX from "xlsx";
@@ -68,6 +71,13 @@ const ProductReports = () => {
   const [prevReport, setPrevReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [sortDesc, setSortDesc] = useState(true);
+  /* Narrows the report to the products whose name matches. Client-side on
+     purpose: the rows are already here, so it answers as you type instead of
+     making another round trip for a subset of what we hold. */
+  const [productQuery, setProductQuery] = useState("");
+  /* Named products, chosen from the dropdown. Separate from the search box
+     above: the search is "everything called chair", this is "these four". */
+  const [picked, setPicked] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
 
@@ -128,9 +138,14 @@ const ProductReports = () => {
     setToDate("");
     setReport(null);
     setPrevReport(null);
+    setProductQuery("");
+    setPicked([]);
   };
 
-  const products = useMemo(() => {
+  /* Every product the period returned. The tiles and each row's share are
+     measured against this, never against the filtered subset - otherwise
+     searching for one product would report it as 100% of the business. */
+  const allProducts = useMemo(() => {
     const rows = Array.isArray(report?.products) ? report.products : [];
     return rows
       .slice()
@@ -141,9 +156,54 @@ const ProductReports = () => {
       );
   }, [report, sortDesc]);
 
+  const needle = productQuery.trim().toLowerCase();
+  const pickedSet = useMemo(
+    () => new Set(picked.map((o) => o.value)),
+    [picked]
+  );
+
+  /* A picked list wins over the typed one. The two could have been ANDed,
+     but then picking four products and leaving old text in the box shows
+     nothing, with no hint why - a dead end the reader has to debug. With
+     this rule neither control can empty the other's result. */
+  const products = useMemo(() => {
+    if (pickedSet.size) {
+      return allProducts.filter((p) => pickedSet.has(String(p.name || "")));
+    }
+    if (needle) {
+      return allProducts.filter((p) =>
+        String(p.name || "").toLowerCase().includes(needle)
+      );
+    }
+    return allProducts;
+  }, [allProducts, needle, pickedSet]);
+
+  /* Every product the period found, newest report first, for the dropdown.
+     Already sorted by revenue, so the ones worth picking are at the top. */
+  const productOptions = useMemo(
+    () =>
+      allProducts.map((p) => ({
+        value: String(p.name || ""),
+        label: String(p.name || "\u2014"),
+      })),
+    [allProducts]
+  );
+
+  /* What is narrowing the report right now, in words, or "" for nothing. */
+  const filterLabel = pickedSet.size
+    ? `${pickedSet.size} selected product${pickedSet.size > 1 ? "s" : ""}`
+    : needle
+      ? `matching \u201C${productQuery.trim()}\u201D`
+      : "";
+
+  const clearFilter = () => {
+    setProductQuery("");
+    setPicked([]);
+  };
+
   useEffect(() => {
     setCurrentPage(1);
-  }, [report, sortDesc, itemsPerPage]);
+  }, [report, sortDesc, itemsPerPage, needle, pickedSet]);
 
   // The rank shown is the product's place in the whole list, not the page.
   const pageStart = (currentPage - 1) * itemsPerPage;
@@ -152,8 +212,8 @@ const ProductReports = () => {
   const totals = useMemo(() => {
     const revenue =
       Number(report?.totalRevenue) ||
-      products.reduce((s, p) => s + (Number(p.totalRevenue) || 0), 0);
-    const count = Number(report?.totalProducts) || products.length;
+      allProducts.reduce((s, p) => s + (Number(p.totalRevenue) || 0), 0);
+    const count = Number(report?.totalProducts) || allProducts.length;
     const prevRevenue =
       Number(prevReport?.totalRevenue) ||
       (Array.isArray(prevReport?.products)
@@ -170,7 +230,7 @@ const ProductReports = () => {
       revenue,
       count,
       avg: count > 0 ? revenue / count : 0,
-      top: products[0] || null,
+      top: allProducts[0] || null,
       revenueDelta: delta(revenue, prevRevenue),
       countDelta: delta(count, prevCount),
       avgDelta: delta(
@@ -178,11 +238,26 @@ const ProductReports = () => {
         prevCount > 0 ? prevRevenue / prevCount : 0
       ),
     };
-  }, [report, prevReport, products]);
+  }, [report, prevReport, allProducts]);
+
+  /* What the filter is currently holding, so the number is on screen rather
+     than something the reader has to add up from the rows. */
+  const filtered = useMemo(() => {
+    const revenue = products.reduce(
+      (sum, p) => sum + (Number(p.totalRevenue) || 0),
+      0
+    );
+    return {
+      revenue,
+      share: totals.revenue ? (revenue / totals.revenue) * 100 : 0,
+    };
+  }, [products, totals.revenue]);
 
   const handleExport = () => {
     if (!products.length) {
-      toast.error("Run a report first");
+      toast.error(
+        filterLabel ? "Nothing matches the current filter" : "Run a report first"
+      );
       return;
     }
     try {
@@ -198,7 +273,17 @@ const ProductReports = () => {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "ProductReport");
       ws["!cols"] = [{ wch: 5 }, { wch: 38 }, { wch: 16 }, { wch: 10 }];
-      XLSX.writeFile(wb, `product-report-${fromDate}-to-${toDate}.xlsx`);
+      /* The file carries the search in its name, so an exported subset is
+         never mistaken for the whole period later. */
+      const slug = pickedSet.size
+        ? `-${pickedSet.size}-products`
+        : needle
+          ? "-" + needle.replace(/[^a-z0-9]+/g, "-")
+          : "";
+      XLSX.writeFile(
+        wb,
+        `product-report-${fromDate}-to-${toDate}${slug}.xlsx`
+      );
     } catch (error) {
       toast.error("Could not export the report");
     }
@@ -370,6 +455,69 @@ const ProductReports = () => {
             </div>
           </div>
 
+          {/* Product filter. Its own row so the quick-range chips above keep
+              their width, and disabled until there is a report to narrow -
+              a box that silently does nothing reads as broken. */}
+          <div className="rp-range rp-range--filter">
+            <div className="rp-field rp-field--grow">
+              <span>Search Product</span>
+              <div className="eq-search">
+                <FaSearch />
+                <input
+                  type="text"
+                  value={productQuery}
+                  onChange={(e) => setProductQuery(e.target.value)}
+                  placeholder={
+                    report
+                      ? "Search by product name..."
+                      : "Generate a report first, then search"
+                  }
+                  disabled={!report}
+                  aria-label="Filter the report by product name"
+                />
+                {productQuery ? (
+                  <button
+                    type="button"
+                    className="rp-clear"
+                    onClick={() => setProductQuery("")}
+                    aria-label="Clear the product search"
+                    title="Clear"
+                  >
+                    <FaTimes />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {/* The other half of what was asked for: not "anything called
+                chair" but "these exact products". Picking any overrides the
+                search box, so the two can never cancel each other out. */}
+            <div className="rp-field rp-field--grow">
+              <span>Filter by Product</span>
+              <Select
+                isMulti
+                options={productOptions}
+                value={picked}
+                onChange={(next) => setPicked(next || [])}
+                isDisabled={!report}
+                placeholder={
+                  report
+                    ? "Pick one or more products..."
+                    : "Generate a report first"
+                }
+                noOptionsMessage={() => "No products in this period"}
+                closeMenuOnSelect={false}
+                classNamePrefix="rp-select"
+                menuPortalTarget={
+                  typeof document !== "undefined" ? document.body : null
+                }
+                styles={{
+                  menuPortal: (base) => ({ ...base, zIndex: 2000 }),
+                }}
+              />
+            </div>
+          </div>
+
           <div className="rp-actions">
             <Button className="eq-ghost" onClick={reset}>
               <FaUndo /> Reset
@@ -412,7 +560,11 @@ const ProductReports = () => {
                 <Bar data={chartData} options={chartOptions} />
               </div>
             ) : (
-              <p className="rt-empty">Pick a date range and generate the report.</p>
+              <p className="rt-empty">
+                {filterLabel
+                  ? `No product ${filterLabel} in this period.`
+                  : "Pick a date range and generate the report."}
+              </p>
             )}
           </Card.Body>
         </Card>
@@ -429,11 +581,36 @@ const ProductReports = () => {
                   {fromDate && toDate
                     ? `${moment(fromDate).format("DD MMM")} – ${moment(toDate).format("DD MMM YYYY")}`
                     : "No range selected"}
+                  {filterLabel
+                    ? ` · ${products.length} of ${allProducts.length} products`
+                    : ""}
                 </p>
               </div>
             </div>
           </Card.Header>
           <Card.Body className="p-0">
+            {/* The filtered figure, said out loud. Share is of the whole
+                period, not of the matches, so it keeps its meaning. */}
+            {filterLabel && products.length ? (
+              <div className="rp-filterbar">
+                <span className="rp-filterbar__what">
+                  Showing <b>{products.length}</b> of {allProducts.length}{" "}
+                  products, {filterLabel}
+                </span>
+                <span className="rp-filterbar__sum">
+                  &#8377;{inr(filtered.revenue)}
+                  <i>{filtered.share.toFixed(1)}% of the period</i>
+                </span>
+                <button
+                  type="button"
+                  className="rp-filterbar__clear"
+                  onClick={clearFilter}
+                >
+                  Clear filter
+                </button>
+              </div>
+            ) : null}
+
             <div className="table-responsive">
               <Table className="eq-table mb-0">
                 <thead>
@@ -460,7 +637,20 @@ const ProductReports = () => {
                   ) : !products.length ? (
                     <tr>
                       <td colSpan="4" className="text-center py-5 eq-none">
-                        No data yet. Select a date range and generate the report.
+                        {filterLabel ? (
+                          <>
+                            No product {filterLabel} in this period.{" "}
+                            <button
+                              type="button"
+                              className="rp-filterbar__clear"
+                              onClick={clearFilter}
+                            >
+                              Clear filter
+                            </button>
+                          </>
+                        ) : (
+                          "No data yet. Select a date range and generate the report."
+                        )}
                       </td>
                     </tr>
                   ) : (

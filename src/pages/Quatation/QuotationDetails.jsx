@@ -45,6 +45,7 @@ import DatePicker from "react-datepicker";
 import { useLocation, useNavigate } from "react-router-dom";
 import { parseDate } from "../../utils/parseDates";
 import BusyButton from "../../components/BusyButton";
+import AddressEdit from "../../components/AddressEdit";
 // import RelatedEnquiries from "../Enquiry/RelatedEnquiries"
 
 const formatDateToDDMMYYYY = (date) => {
@@ -65,6 +66,31 @@ const QuotationDetails = () => {
   const navigate = useNavigate();
 
   const [quotation, setQuotation] = useState(null);
+  /**
+   * Correct the quotation address without reopening the update form.
+   *
+   * The row is patched locally from the value the server echoes back, so the
+   * page does not refetch the whole quotation to show one changed line.
+   * Throwing keeps the editor open with the typing still in it.
+   */
+  const handleSaveAddress = async (address) => {
+    try {
+      const res = await axios.put(`${ApiURL}/quotations/updateAddress`, {
+        quotationId: quotation?._id,
+        address,
+      });
+      const saved = res?.data?.address ?? address;
+      setQuotation((prev) => (prev ? { ...prev, address: saved } : prev));
+      toast.success("Address updated");
+    } catch (err) {
+      console.error("handleSaveAddress error:", err);
+      toast.error(
+        err?.response?.data?.message || "Failed to update address"
+      );
+      throw err;
+    }
+  };
+
   /* Bumped after a write to pull this quotation again. It replaces a
      window.location.reload(), which threw the whole app away - sidebar,
      bundles, every list - to refresh one screen. */
@@ -2101,7 +2127,13 @@ const QuotationDetails = () => {
                 {/* <td style={{ fontWeight: "500", color: "#34495e" }}>Venue</td>
                 <td>{quotation.placeaddress || ""}</td> */}
                 <td><span className="qd-k"><FaMapMarkerAlt /> Address</span></td>
-                <td>{quotation.address || ""}</td>
+                <td>
+                  <AddressEdit
+                    value={quotation.address || ""}
+                    onSave={handleSaveAddress}
+                    disabled={quotation?.status === "Cancelled"}
+                  />
+                </td>
               </tr>
               <tr>
                 <td style={{ fontWeight: "500", color: "#34495e" }}>
@@ -3509,7 +3541,7 @@ const QuotationDetails = () => {
           ) : null}
 
           <div className="table-responsive">
-            <Table bordered hover responsive size="sm" style={{ background: "#fff", fontSize: 13 }}>
+            <Table bordered hover size="sm" style={{ background: "#fff", fontSize: 13 }}>
               <thead className="table-light">
                 <tr>
                   <th style={{ width: 70 }}>#</th>
