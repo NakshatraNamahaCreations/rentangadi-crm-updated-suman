@@ -15,6 +15,7 @@ import moment from "moment";
 import * as XLSX from "xlsx";
 import { ApiURL } from "../../api";
 import RecordCalendar from "../../components/RecordCalendar";
+import { venueOf } from "../../utils/venue";
 import DayRecordsModal from "../../components/DayRecordsModal";
 import {
   buildOrderStateByQuote,
@@ -23,6 +24,7 @@ import {
   rowsCarryOrderState,
 } from "../../utils/enquiryStage";
 import { toast } from "react-hot-toast";
+import { money } from "../../money";
 
 /* The record's own word for itself. An order raised from a quote can be
    called off afterwards, and the quote then still says "send" - so the page
@@ -179,7 +181,7 @@ const QuotationCalendar = () => {
         "Time Slot": q?.quoteTime || "",
         Executive: q?.executivename || "",
         Subtotal: amountOf(q),
-        "Grand Total (incl. GST)": grandTotalOf(q),
+        "Grand Total (incl. GST)": money(grandTotalOf(q)),
         Status: isSent(q) ? "Confirmed" : "Pending",
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
@@ -277,7 +279,10 @@ const QuotationCalendar = () => {
         getDates={datesOf}
         getTitle={(q) => q.clientName || "Unnamed client"}
         getRef={(q) => q.quoteId || ""}
-        getSubtitle={(q) => q.quoteTime || ""}
+        getSubtitle={venueOf}
+        /* The quote number stays searchable, it just does not take the line
+           the venue is wanted on. */
+        showRefInRow={false}
         getAmount={amountOf}
         isDone={isSent}
         isCancelled={isCancelled}

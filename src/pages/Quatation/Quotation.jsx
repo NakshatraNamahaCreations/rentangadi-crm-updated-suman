@@ -32,6 +32,7 @@ import {
 import { toast } from "react-hot-toast";
 import BusyButton from "../../components/BusyButton";
 import ConfirmPasswordModal from "../../components/ConfirmPasswordModal";
+import { M, money } from "../../money";
 
 /* The record's own word for itself. It is not the whole story: an order
    raised from a quote can be called off afterwards, and the quote then
@@ -390,9 +391,9 @@ const Quotation = () => {
         "Event Date": q?.quoteDate || "",
         "Time Slot": q?.quoteTime || "",
         Executive: q?.executivename || "",
-        "GST %": q?.GST ?? "",
+        "GST %": money(q?.GST ?? ""),
         Subtotal: amountOf(q),
-        "Grand Total (incl. GST)": grandTotalOf(q),
+        "Grand Total (incl. GST)": money(grandTotalOf(q)),
         Status: isCancelled(q) ? "Cancelled" : isSent(q) ? "Confirmed" : "Pending",
       }));
       const worksheet = XLSX.utils.json_to_sheet(rows);
@@ -709,7 +710,7 @@ const Quotation = () => {
                         </td>
 
                         <td className="text-end eq-amount">
-                          &#8377;{inr(amountOf(q))}
+                          <M>&#8377;{inr(amountOf(q))}</M>
                         </td>
 
                         <td>

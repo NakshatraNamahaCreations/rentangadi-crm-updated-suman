@@ -17,6 +17,7 @@ import {
   recordDate,
   amountOf,
 } from "./clientFields";
+import { M } from "../../money";
 
 /**
  * Right-hand preview for the client list.
@@ -92,7 +93,7 @@ const ClientPeek = ({ client, onClose, onEdit }) => {
                   {d ? d.format("DD MMM YYYY") : "No date"}
                 </span>
               </span>
-              <span className="cl-hist__amount">&#8377;{inr(amountOf(r))}</span>
+              <span className="cl-hist__amount"><M>&#8377;{inr(amountOf(r))}</M></span>
             </li>
           );
         })}
@@ -156,7 +157,7 @@ const ClientPeek = ({ client, onClose, onEdit }) => {
           <div>
             <span className="eqp__money-label">Total Business</span>
             <span className="eqp__money-value">
-              &#8377;{inr(client.business)}
+              <M>&#8377;{inr(client.business)}</M>
             </span>
           </div>
           <div>

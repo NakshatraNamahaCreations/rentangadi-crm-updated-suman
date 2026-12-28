@@ -33,6 +33,7 @@ import {
 } from "./paymentFields";
 import { toast } from "react-hot-toast";
 import BusyButton from "../../components/BusyButton";
+import { M, money } from "../../money";
 
 const PaymentReport = () => {
   const [payments, setPayments] = useState([]);
@@ -204,9 +205,9 @@ const PaymentReport = () => {
       "Payment Date": whenOf(p).isValid() ? whenOf(p).format("DD/MM/YYYY hh:mm A") : "",
       Company: p?.companyName || "",
       "Quotation ID": quoteRefOf(p) || "",
-      "Grand Total": totalOf(p),
-      Advance: advanceOf(p),
-      Balance: balanceOf(p),
+      "Grand Total": money(totalOf(p)),
+      Advance: money(advanceOf(p)),
+      Balance: money(balanceOf(p)),
       Mode: p?.paymentMode || "",
       Status: toneOf(p).label,
     }));
@@ -263,7 +264,7 @@ const PaymentReport = () => {
     {
       key: "collected",
       label: "Total Collections",
-      value: "₹ " + compactInr(stats.collected),
+      value: money("₹ " + compactInr(stats.collected)),
       hint: "Advance received",
       icon: FaRupeeSign,
       tone: "green",
@@ -271,7 +272,7 @@ const PaymentReport = () => {
     {
       key: "pending",
       label: "Pending Payments",
-      value: "₹ " + compactInr(stats.outstanding),
+      value: money("₹ " + compactInr(stats.outstanding)),
       hint: "Yet to be collected",
       icon: FaRegClock,
       tone: "amber",
@@ -279,7 +280,7 @@ const PaymentReport = () => {
     {
       key: "settled",
       label: "Completed Payments",
-      value: "₹ " + compactInr(stats.settledValue),
+      value: money("₹ " + compactInr(stats.settledValue)),
       hint: `${stats.settledCount} fully settled`,
       icon: FaCheckCircle,
       tone: "blue",
@@ -287,7 +288,7 @@ const PaymentReport = () => {
     {
       key: "month",
       label: "This Month",
-      value: "₹ " + compactInr(stats.thisMonth),
+      value: money("₹ " + compactInr(stats.thisMonth)),
       hint: `From ${moment().startOf("month").format("DD MMM")}`,
       icon: FaChartBar,
       tone: "violet",
@@ -496,10 +497,10 @@ const PaymentReport = () => {
                         </td>
 
                         <td className="text-end eq-amount">
-                          &#8377;{inr(totalOf(p))}
+                          <M>&#8377;{inr(totalOf(p))}</M>
                         </td>
                         <td className="text-end eq-amount">
-                          &#8377;{inr(advanceOf(p))}
+                          <M>&#8377;{inr(advanceOf(p))}</M>
                         </td>
                         <td className="text-end">
                           <span
@@ -507,7 +508,7 @@ const PaymentReport = () => {
                               balanceOf(p) > 0 ? "pr-due" : "pr-clear"
                             }
                           >
-                            &#8377;{inr(balanceOf(p))}
+                            <M>&#8377;{inr(balanceOf(p))}</M>
                           </span>
                         </td>
 
@@ -591,13 +592,13 @@ const PaymentReport = () => {
                 <strong>Quotation ID:</strong> {quoteRefOf(selectedPayment) || "N/A"}
               </p>
               <p>
-                <strong>Total Amount:</strong> &#8377;{inr(totalOf(selectedPayment))}
+                <strong>Total Amount:</strong> <M>&#8377;{inr(totalOf(selectedPayment))}</M>
               </p>
               <p>
-                <strong>Advance Paid:</strong> &#8377;{inr(advanceOf(selectedPayment))}
+                <strong>Advance Paid:</strong> <M>&#8377;{inr(advanceOf(selectedPayment))}</M>
               </p>
               <p>
-                <strong>Balance:</strong> &#8377;{inr(balanceOf(selectedPayment))}
+                <strong>Balance:</strong> <M>&#8377;{inr(balanceOf(selectedPayment))}</M>
               </p>
               <p>
                 <strong>Payment Mode:</strong> {selectedPayment.paymentMode || "N/A"}

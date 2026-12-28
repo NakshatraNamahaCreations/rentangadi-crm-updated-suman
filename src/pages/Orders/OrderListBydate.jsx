@@ -6,6 +6,7 @@ import moment from "moment";
 import { useNavigate, useParams, useLocation, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { ApiURL } from "../../api";
+import { M } from "../../money";
 
 const DISPLAY_DATE_FORMAT = "DD-MM-YYYY";
 
@@ -136,7 +137,7 @@ const OrderListBydate = () => {
                       </td>
                       <td>{order.companyName}</td>
                       <td>{order.executiveName}</td>
-                      <td>{order.grandTotal}</td>
+                      <td><M>{order.grandTotal}</M></td>
                       <td>{order.deliveryDate}</td>
                       <td>{order.address}</td>
                       <td

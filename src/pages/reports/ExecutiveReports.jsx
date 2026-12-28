@@ -31,6 +31,7 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toast } from "react-hot-toast";
 import BusyButton from "../../components/BusyButton";
+import { M, money } from "../../money";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
@@ -104,7 +105,7 @@ const OrderRow = ({ id, number, date, amount }) => {
             : date
           : "\u2014"}
       </span>
-      <span className="rp-inv__amt">&#8377;{inr(amount)}</span>
+      <span className="rp-inv__amt"><M>&#8377;{inr(amount)}</M></span>
     </>
   );
 
@@ -321,10 +322,10 @@ const ExecutiveReports = () => {
       const flat = rows.map((r, i) => ({
         "#": i + 1,
         Executive: r.name,
-        "Order Value": Number(r.allProductsTotal) || 0,
+        "Order Value": money(Number(r.allProductsTotal) || 0),
         Discount: Number(r.totalDiscount) || 0,
         "Round Off": Number(r.totalRoundOff) || 0,
-        "Net Value": netOf(r),
+        "Net Value": money(netOf(r)),
         Orders: r.orders?.length || 0,
         Clients: r.clientIds?.size || 0,
       }));
@@ -371,7 +372,7 @@ const ExecutiveReports = () => {
         padding: 10,
         cornerRadius: 8,
         displayColors: false,
-        callbacks: { label: (ctx) => " ₹" + inr(ctx.raw) },
+        callbacks: { label: (ctx) => money(" ₹" + inr(ctx.raw)) },
       },
     },
     scales: {
@@ -380,7 +381,7 @@ const ExecutiveReports = () => {
         ticks: {
           color: "#94A3B8",
           font: { family: "Poppins", size: 11 },
-          callback: (v) => "₹" + compactInr(v),
+          callback: (v) => money("₹" + compactInr(v)),
         },
         grid: { color: "#EEF2F7", drawTicks: false },
         border: { display: false },
@@ -427,9 +428,9 @@ const ExecutiveReports = () => {
       label: "Top Executive",
       value: stats.best ? stats.best.name : "—",
       hint: stats.best
-        ? `₹${inr(netOf(stats.best))} across ${stats.best.orders.length} ${
+        ? money(`₹${inr(netOf(stats.best))} across ${stats.best.orders.length} ${
             stats.best.orders.length === 1 ? "order" : "orders"
-          }`
+          }`)
         : "Nothing to rank yet",
       icon: FaTrophy,
       tone: "amber",
@@ -690,7 +691,7 @@ const ExecutiveReports = () => {
                               ) : null}
                             </td>
                             <td className="text-end eq-amount">
-                              &#8377;{inr(netOf(r))}
+                              <M>&#8377;{inr(netOf(r))}</M>
                             </td>
                             <td className="text-end">
                               <span className="rp-rank">{r.orders?.length || 0}</span>

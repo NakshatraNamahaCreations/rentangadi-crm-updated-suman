@@ -29,6 +29,7 @@ import Select from "react-select";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import BusyButton from "../../components/BusyButton";
+import { M, money } from "../../money";
 
 
 const DamagedProductList = () => {
@@ -298,7 +299,7 @@ const DamagedProductList = () => {
         "To Repair": safeNum(p.repairCount),
         "Ready By": dmyFrom(p.repairReadyDate),
         "Repair Status": (repairStatus(p) || {}).label || "",
-        "Price": safeNum(p.ProductPrice),
+        "Price": money(safeNum(p.ProductPrice)),
         "Description": p.repairDescription || "",
         // "Category": p.ProductCategory || "",
         // "Sub Category": p.ProductSubcategory || "",
@@ -592,7 +593,7 @@ const DamagedProductList = () => {
                         {repair}
                       </td>
                       <td className="text-end eq-amount">
-                        &#8377;{safeNum(p.ProductPrice)}
+                        <M>&#8377;{safeNum(p.ProductPrice)}</M>
                       </td>
 
                       <td>
@@ -825,10 +826,13 @@ const DamagedProductList = () => {
                               damagedCount +
                               " unit(s) are expected back on " +
                               dmyFrom(readyDate) +
-                              ". The list will flag it when that day comes - " +
-                              "stock only moves when you press Return."
+                              ". Bookings that start on or after that day " +
+                              "can already count them. Today's stock moves " +
+                              "only when you press Return."
                             : "Optional. Set it and the list shows how long " +
-                              "is left, and turns red once it is overdue."}
+                              "is left, and turns red once it is overdue. " +
+                              "Without a date these units stay out of every " +
+                              "booking until you press Return."}
                         </Form.Text>
                       </Form.Group>
                     </Col>

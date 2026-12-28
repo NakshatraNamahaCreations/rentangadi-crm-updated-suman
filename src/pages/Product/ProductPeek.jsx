@@ -11,6 +11,7 @@ import {
   FaExternalLinkAlt,
 } from "react-icons/fa";
 import { stockOf, priceOf, stockTone, inr } from "./productFields";
+import { M } from "../../money";
 
 /**
  * Right-hand preview for the product list.
@@ -80,7 +81,7 @@ const ProductPeek = ({ product, onClose }) => {
           <div>
             <span className="eqp__money-label">Price</span>
             <span className="eqp__money-value">
-              &#8377;{inr(priceOf(product))}
+              <M>&#8377;{inr(priceOf(product))}</M>
             </span>
           </div>
           <div>

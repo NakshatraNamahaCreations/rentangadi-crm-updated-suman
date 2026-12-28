@@ -9,6 +9,7 @@ import { safeImageToBase64 } from "../../utils/createPdf";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import BusyButton from "../../components/BusyButton";
+import { M } from "../../money";
 
 const BRAND = [189, 85, 37]; // #BD5525
 
@@ -491,7 +492,7 @@ const OrderSheet = () => {
                   )}
                 </td>
                 <td style={td}>{product.quantity}</td>
-                <td style={td}>₹ {product.productPrice}</td>
+                <td style={td}><M>₹ {product.productPrice}</M></td>
                 <td style={td}>{productDays[product.productId] || 1}</td>
               </tr>
             ))}

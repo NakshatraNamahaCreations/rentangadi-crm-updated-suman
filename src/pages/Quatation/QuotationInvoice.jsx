@@ -12,6 +12,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { safeImageToBase64 } from "../../utils/createPdf";
 import BusyButton from "../../components/BusyButton";
+import { M, canSeeMoney } from "../../money";
 
 const BRAND = [189, 85, 37]; // #BD5525
 
@@ -219,6 +220,10 @@ const QuotationInvoice = () => {
   // ---------- PDF Generator ----------
   const handleDownloadPDF = async () => {
     try {
+      if (!canSeeMoney()) {
+        alert("Your account cannot view amounts, so this invoice is not available.");
+        return;
+      }
       const doc = new jsPDF("p", "pt", "a4");
       const pageWidth = doc.internal.pageSize.getWidth();
       const pageHeight = doc.internal.pageSize.getHeight();
@@ -579,60 +584,60 @@ const QuotationInvoice = () => {
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>{quotation?.discount != 0 ? "Total Amount before discount" : "Total amount"}</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
                 {console.log(`quotation?.allProductsTotal: `, quotation?.allProductsTotal)}
-                {/* ₹{quotation?.discount != 0 ? quotation?.allProductsTotal?.toLocaleString(undefined, { minimumFractionDigits: 2 }) : productsTotal?.toLocaleString(undefined, { minimumFractionDigits: 2 })} */}
-                ₹{fmt(quotation?.allProductsTotal)}
+                {/* <M>₹{quotation?.discount != 0 ? quotation?.allProductsTotal?.toLocaleString(undefined, { minimumFractionDigits: 2 }) : productsTotal?.toLocaleString(undefined, { minimumFractionDigits: 2 })}</M> */}
+                <M>₹{fmt(quotation?.allProductsTotal)}</M>
               </td>
             </tr>
             {quotation?.discount != 0 && (
               <tr>
                 <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>Discount ({quotation?.discount}%)</td>
                 <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                  -₹{fmt(quotation?.discountAmt)}
+                  -<M>₹{fmt(quotation?.discountAmt)}</M>
                 </td>
               </tr>
             )}
             {quotation?.discount != 0 && (<tr>
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>Total Amount After Discount</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                ₹{fmt(quotation?.afterDiscount)}
+                <M>₹{fmt(quotation?.afterDiscount)}</M>
               </td>
             </tr>)}
             <tr>
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>Transportation</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                ₹{fmt(quotation?.transportcharge)}
+                <M>₹{fmt(quotation?.transportcharge)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>Manpower Charge</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                ₹{fmt(quotation?.labourecharge)}
+                <M>₹{fmt(quotation?.labourecharge)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>Reupholestry</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                ₹{fmt(quotation?.refurbishment)}
+                <M>₹{fmt(quotation?.refurbishment)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>Sub-Total</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                ₹{fmt(quotation?.allSubTotal)}
+                <M>₹{fmt(quotation?.allSubTotal)}</M>
               </td>
             </tr>
             {quotation?.GST != 0 && quotation?.GST > 0 && (
               <tr>
                 <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold" }}>GST ({quotation?.GST}%)</td>
                 <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right" }}>
-                  ₹{fmt(quotation?.gstAmt)}
+                  <M>₹{fmt(quotation?.gstAmt)}</M>
                 </td>
               </tr>
             )}
             <tr>
               <td style={{ border: "1px solid #ccc", padding: "8px", fontWeight: "bold", backgroundColor: "#f8f9fa" }}>Grand Total</td>
               <td style={{ border: "1px solid #ccc", padding: "8px", textAlign: "right", backgroundColor: "#f8f9fa" }}>
-                ₹{fmt(quotation.finalTotal)}
+                <M>₹{fmt(quotation.finalTotal)}</M>
               </td>
             </tr>
           </tbody>

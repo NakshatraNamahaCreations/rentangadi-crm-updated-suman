@@ -15,16 +15,28 @@ import { FaPencilAlt, FaCheck, FaTimes } from "react-icons/fa";
  * entity has its own endpoint and its own id, and the caller is what knows
  * whether the save succeeded.
  *
- * @param {string}   value      the address as stored
- * @param {Function} onSave     async (address) => void; throw to keep editing
+ * It is not only for addresses any more - the order's point of contact uses
+ * it too - so the wording is a prop. Every one of them defaults to what the
+ * address callers already said, which is why none of them had to change.
+ *
+ * @param {string}   value      the value as stored
+ * @param {Function} onSave     async (value) => void; throw to keep editing
  * @param {boolean}  disabled   hides the pencil (cancelled records, PDF mode)
- * @param {string}   placeholder shown when there is no address yet
+ * @param {string}   placeholder shown when there is nothing stored yet
+ * @param {string}   label      what it is, for the titles and aria labels
+ * @param {string}   inputPlaceholder shown inside the open box
+ * @param {number}   maxLength  longest value accepted
+ * @param {boolean}  allowEmpty whether clearing it is a real change to save
  */
 export default function AddressEdit({
   value,
   onSave,
   disabled = false,
   placeholder = "No address",
+  label = "address",
+  inputPlaceholder = "Enter address",
+  maxLength = 500,
+  allowEmpty = false,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -54,9 +66,17 @@ export default function AddressEdit({
   const commit = async () => {
     const next = draft.trim();
 
-    /* Unchanged is not a save. Blank is refused here as well as on the
-       server, so the trip is not made at all. */
-    if (!next || next === String(value || "").trim()) {
+    /* Unchanged is not a save. */
+    if (next === String(value || "").trim()) {
+      cancel();
+      return;
+    }
+
+    /* An address cannot be blanked - there is nowhere to deliver to - and
+       that is refused here as well as on the server, so the trip is not
+       made at all. A point of contact can be: a wrong number is worse than
+       none, and the field opts in with allowEmpty. */
+    if (!next && !allowEmpty) {
       cancel();
       return;
     }
@@ -95,8 +115,8 @@ export default function AddressEdit({
             type="button"
             className="addr-edit__btn"
             onClick={start}
-            title="Edit address"
-            aria-label="Edit address"
+            title={`Edit ${label}`}
+            aria-label={`Edit ${label}`}
           >
             <FaPencilAlt />
           </button>
@@ -113,9 +133,9 @@ export default function AddressEdit({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
-        placeholder="Enter address"
+        placeholder={inputPlaceholder}
         disabled={saving}
-        maxLength={500}
+        maxLength={maxLength}
         className="addr-edit__input"
       />
 
@@ -125,7 +145,7 @@ export default function AddressEdit({
         onClick={commit}
         disabled={saving}
         title="Save (Enter)"
-        aria-label="Save address"
+        aria-label={`Save ${label}`}
       >
         {saving ? <Spinner size="sm" animation="border" /> : <FaCheck />}
       </button>

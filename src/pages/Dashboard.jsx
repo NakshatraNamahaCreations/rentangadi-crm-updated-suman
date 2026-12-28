@@ -172,6 +172,7 @@ import axios from "axios";
 import moment from "moment";
 import { Link } from "react-router-dom";
 import { ApiURL } from "../api";
+import { M } from "../money";
 
 ChartJS.register(
   CategoryScale,
@@ -699,7 +700,7 @@ const Dashboard = () => {
                             {o?.clientName || "Unnamed client"}
                           </td>
                           <td>{itemCount(o)} items</td>
-                          <td className="rt-mini__num">&#8377;{inr(o?.GrandTotal)}</td>
+                          <td className="rt-mini__num"><M>&#8377;{inr(o?.GrandTotal)}</M></td>
                           <td>
                             <span className={"rt-pill " + tone.cls}>{tone.label}</span>
                           </td>

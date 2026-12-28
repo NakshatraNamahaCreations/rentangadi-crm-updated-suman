@@ -29,6 +29,7 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { toast } from "react-hot-toast";
 import BusyButton from "../../components/BusyButton";
+import { M, money } from "../../money";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
@@ -94,7 +95,7 @@ const OrderRow = ({ id, number, date, meta, amount }) => {
           : "\u2014"}
         {meta}
       </span>
-      <span className="rp-inv__amt">&#8377;{inr(amount)}</span>
+      <span className="rp-inv__amt"><M>&#8377;{inr(amount)}</M></span>
     </>
   );
 
@@ -318,10 +319,10 @@ const ClientReports = () => {
       const flat = rows.map((r, i) => ({
         "#": i + 1,
         Client: nameOf(r),
-        "Order Value": Number(r.allProductsTotal) || 0,
+        "Order Value": money(Number(r.allProductsTotal) || 0),
         Discount: Number(r.totalDiscount) || 0,
         "Round Off": Number(r.totalRoundOff) || 0,
-        "Net Value": netOf(r),
+        "Net Value": money(netOf(r)),
         Balance: Math.max(0, netOf(r) - (Number(r.totalPayments) || 0)),
         Invoices: r.invoices?.length || 0,
       }));
@@ -366,7 +367,7 @@ const ClientReports = () => {
         padding: 10,
         cornerRadius: 8,
         displayColors: false,
-        callbacks: { label: (ctx) => " ₹" + inr(ctx.raw) },
+        callbacks: { label: (ctx) => money(" ₹" + inr(ctx.raw)) },
       },
     },
     scales: {
@@ -375,7 +376,7 @@ const ClientReports = () => {
         ticks: {
           color: "#94A3B8",
           font: { family: "Poppins", size: 11 },
-          callback: (v) => "₹" + compactInr(v),
+          callback: (v) => money("₹" + compactInr(v)),
         },
         grid: { color: "#EEF2F7", drawTicks: false },
         border: { display: false },
@@ -643,10 +644,10 @@ const ClientReports = () => {
                               </span>
                             </td>
                             <td className="rt-mini__strong">{nameOf(r)}</td>
-                            <td className="text-end eq-amount">&#8377;{inr(net)}</td>
+                            <td className="text-end eq-amount"><M>&#8377;{inr(net)}</M></td>
                             <td className="text-end">
                               <span className={due > 0 ? "pr-due" : "pr-clear"}>
-                                &#8377;{inr(due)}
+                                <M>&#8377;{inr(due)}</M>
                               </span>
                             </td>
                             <td className="text-end">

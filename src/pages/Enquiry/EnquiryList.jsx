@@ -33,6 +33,7 @@ import Pagination from "../../components/Pagination";
 import { toast } from "react-hot-toast";
 import BusyButton from "../../components/BusyButton";
 import ConfirmPasswordModal from "../../components/ConfirmPasswordModal";
+import { M, money } from "../../money";
 
 const inr = (n) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(
@@ -398,7 +399,7 @@ const EnquiryList = () => {
         Client: e?.clientName || "",
         Contact: e?.clientNo || "",
         Executive: e?.executivename || "",
-        Amount: enquiryValue(e),
+        Amount: money(enquiryValue(e)),
         Status: STAGE_LABEL[stageOf(e)] || "Pending",
       }));
       const worksheet = XLSX.utils.json_to_sheet(rows);
@@ -700,7 +701,7 @@ const EnquiryList = () => {
                       </td>
 
                       <td className="text-end eq-amount">
-                        &#8377;{inr(enquiryValue(enq))}
+                        <M>&#8377;{inr(enquiryValue(enq))}</M>
                       </td>
 
                       <td>

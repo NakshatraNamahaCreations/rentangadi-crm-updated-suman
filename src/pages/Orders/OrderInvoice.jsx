@@ -9,6 +9,7 @@ import { ApiURL, ImageApiURL } from "../../api";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { safeImageToBase64 } from "../../utils/createPdf";
+import { M, canSeeMoney } from "../../money";
 
 // ✅ Brand color
 const BRAND = "#BD5525";
@@ -220,6 +221,10 @@ export default function OrderInvoice() {
   // ✅ PDF download (fixed alignment + no remaining stock)
   const handleDownloadPdf = async () => {
     try {
+      if (!canSeeMoney()) {
+        alert("Your account cannot view amounts, so this invoice is not available.");
+        return;
+      }
       setDownloading(true);
       if (!order) return;
 
@@ -647,11 +652,11 @@ export default function OrderInvoice() {
                 {console.log("order", p)}
 
                 <td style={{ border: "1px solid #666", padding: 8, textAlign: "center" }}>{p.quantity}</td>
-                <td style={{ border: "1px solid #666", padding: 8, textAlign: "center" }}> ₹ {p.unitPrice}</td>
+                <td style={{ border: "1px solid #666", padding: 8, textAlign: "center" }}> <M>₹ {p.unitPrice}</M></td>
                 <td style={{ border: "1px solid #666", padding: 8, textAlign: "center" }}>{p.days}</td>
 
                 <td style={{ border: "1px solid #666", padding: 8, textAlign: "right" }}>
-                  ₹ {fmtMoney(p.amount)}
+                  <M>₹ {fmtMoney(p.amount)}</M>
                 </td>
               </tr>
             ))}
@@ -664,7 +669,7 @@ export default function OrderInvoice() {
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>Sub total</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.productsTotal)}
+                <M>₹ {fmtMoney(totals?.productsTotal)}</M>
               </td>
             </tr>
             {totals?.discountPercent > 0 && (
@@ -673,44 +678,44 @@ export default function OrderInvoice() {
                   Discount ({totals.discountPercent}%)
                 </td>
                 <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right", color: "#c00" }}>
-                  - ₹ {fmtMoney(totals.discountAmount)}
+                  - <M>₹ {fmtMoney(totals.discountAmount)}</M>
                 </td>
               </tr>
             )}
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>After Discount</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.totalBeforeCharges)}
+                <M>₹ {fmtMoney(totals?.totalBeforeCharges)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>Man power</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.labour)}
+                <M>₹ {fmtMoney(totals?.labour)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>Transport</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.transport)}
+                <M>₹ {fmtMoney(totals?.transport)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>Additional Transportation</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.additionalTransportation)}
+                <M>₹ {fmtMoney(totals?.additionalTransportation)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>Total</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.totalAfterCharges)}
+                <M>₹ {fmtMoney(totals?.totalAfterCharges)}</M>
               </td>
             </tr>
             <tr>
               <td style={{ border: "1px solid #ccc", padding: 8, fontWeight: 700 }}>GST ({safeNum(order?.GST)}%)</td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right" }}>
-                ₹ {fmtMoney(totals?.gstAmount)}
+                <M>₹ {fmtMoney(totals?.gstAmount)}</M>
               </td>
             </tr>
             <tr>
@@ -718,7 +723,7 @@ export default function OrderInvoice() {
                 Grand Total
               </td>
               <td style={{ border: "1px solid #ccc", padding: 8, textAlign: "right", fontWeight: 800, background: "#f8f9fa" }}>
-                ₹ {fmtMoney(totals?.grandTotalToShow)}
+                <M>₹ {fmtMoney(totals?.grandTotalToShow)}</M>
               </td>
             </tr>
           </tbody>

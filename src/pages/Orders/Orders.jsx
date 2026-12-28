@@ -25,6 +25,7 @@ import DatePicker from "react-datepicker";
 import RecordCalendar from "../../components/RecordCalendar";
 import DayRecordsModal from "../../components/DayRecordsModal";
 import "react-datepicker/dist/react-datepicker.css";
+import { money, M } from "../../money";
 
 const PAGE_SIZE = 10;
 
@@ -508,7 +509,7 @@ const Orders = () => {
           /* Both, and labelled: the screen shows the first, and the
              second is what the invoice is actually for. */
           Subtotal: amountOf(o),
-          "Grand Total (incl. GST)": grandTotalOf(o),
+          "Grand Total (incl. GST)": money(grandTotalOf(o)),
           Status: o.orderStatus || "",
         })
       );
@@ -858,7 +859,7 @@ const Orders = () => {
                       <td>{moment(order.bookingDate).format("DD-MM-YYYY")}</td>
                       <td>{order.companyName}</td>
                       <td>{order.executiveName}</td>
-                      <td>{order.grandTotal}</td>
+                      <td><M>{order.grandTotal}</M></td>
                       <td>{quoteDate}</td>
                       <td>{order.address}</td>
                       <td

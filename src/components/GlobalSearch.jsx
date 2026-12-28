@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { FaSearch, FaSpinner } from "react-icons/fa";
 import axios from "axios";
 import { ApiURL } from "../api";
+import { money } from "../money";
 
 /**
  * Global search across the records the API already exposes: clients, orders,
@@ -116,7 +117,7 @@ const GlobalSearch = () => {
           group: "orders",
           id: o._id,
           title: o.clientName || "Unnamed client",
-          meta: o.GrandTotal ? "₹" + o.GrandTotal : "",
+          meta: o.GrandTotal ? money("₹" + o.GrandTotal) : "",
           to: "/orders-details/" + o._id,
         });
       }
@@ -128,7 +129,7 @@ const GlobalSearch = () => {
           group: "quotations",
           id: q2._id,
           title: q2.clientName || "Unnamed client",
-          meta: q2.GrandTotal ? "₹" + q2.GrandTotal : "",
+          meta: q2.GrandTotal ? money("₹" + q2.GrandTotal) : "",
           to: "/quotation-details/" + q2._id,
         });
       }

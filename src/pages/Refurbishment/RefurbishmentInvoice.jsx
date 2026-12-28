@@ -124,6 +124,7 @@ import { ApiURL } from "../../api";
 import moment from "moment";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
+import { M } from "../../money";
 
 const RefurbishmentInvoice = () => {
   const { id } = useParams();
@@ -279,7 +280,7 @@ const RefurbishmentInvoice = () => {
               className="text-end fw-bold text-muted mb-3"
               style={{ fontSize: "14px" }}
             >
-              Total Amount: ₹{totalAmount}
+              Total Amount: <M>₹{totalAmount}</M>
             </div>
 
             <hr />

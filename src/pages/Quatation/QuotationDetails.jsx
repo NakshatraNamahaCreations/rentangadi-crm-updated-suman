@@ -10,7 +10,6 @@ import {
   Modal,
   Spinner,
 } from "react-bootstrap";
-import logo from "../../assets/RentangadiLogo.jpg";
 import { useParams , Link } from "react-router-dom";
 import axios from "axios";
 import { ApiURL, ImageApiURL } from "../../api";
@@ -31,7 +30,6 @@ import {
   FaTimes,
   FaHome,
   FaChevronRight,
-  FaPhoneAlt,
   FaFilePdf,
   FaBookmark,
   FaGripVertical,
@@ -46,6 +44,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { parseDate } from "../../utils/parseDates";
 import BusyButton from "../../components/BusyButton";
 import AddressEdit from "../../components/AddressEdit";
+import { M, MoneyOnly, canSeeMoney, money } from "../../money";
 // import RelatedEnquiries from "../Enquiry/RelatedEnquiries"
 
 const formatDateToDDMMYYYY = (date) => {
@@ -121,6 +120,15 @@ const QuotationDetails = () => {
   const [addLoading, setAddLoading] = useState(false);
   const [getPayment, setGetPayment] = useState("");
   const [editIdx, setEditIdx] = useState(null);
+  /* The point of contact the order will be raised with - the number the
+     warehouse rings on the day. Seeded from the quotation, which has
+     carried one since the enquiry was confirmed, and confirmed or changed
+     in the dialog that opens on Generate Order. */
+  const [showContactModal, setShowContactModal] = useState(false);
+  const [pocName, setPocName] = useState("");
+  const [pocPhone, setPocPhone] = useState("");
+  /* The colour being typed on the row under edit. */
+  const [editColour, setEditColour] = useState("");
   const [editQty, setEditQty] = useState(1);
   /* The price while a row is being edited. It belongs to this quotation
      alone - the product's own price in the catalogue is never touched. */
@@ -396,7 +404,8 @@ const QuotationDetails = () => {
                 endDate,
                 quantity: prod.quantity || prod.qty,
                 total: prod.total,
-                productSlot: prod.productSlot
+                productSlot: prod.productSlot,
+                colour: prod.colour || ""
               };
             })
           )
@@ -508,7 +517,7 @@ const QuotationDetails = () => {
       toast.error("Amount cannot be empty or zero")
       return
     } else if (paymentData.amount > quotation?.finalTotal) {
-      toast.error(`Max allowed to be paid is: ${quotation?.finalTotal}`)
+      toast.error(`Max allowed to be paid is: ${money(quotation?.finalTotal)}`)
       return
     }
 
@@ -624,6 +633,25 @@ const QuotationDetails = () => {
     }
   };
 
+  /* Only on a different quotation: re-running this on every change to the
+     record would wipe the box while it is being typed in. */
+  useEffect(() => {
+    setPocName(quotation?.inchargeName || "");
+    setPocPhone(quotation?.inchargePhone || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quotation?._id]);
+
+  const openContactModal = () => {
+    setPocName(quotation?.inchargeName || "");
+    setPocPhone(quotation?.inchargePhone || "");
+    setShowContactModal(true);
+  };
+
+  const confirmContactAndGenerate = async () => {
+    setShowContactModal(false);
+    await handleGenerateOrder();
+  };
+
   const handleGenerateOrder = async () => {
     // toast.success('order generated')
     // return
@@ -653,6 +681,10 @@ const QuotationDetails = () => {
         discount: quotation?.discount,
         placeaddress: quotation?.placeaddress,
         adjustments: quotation?.adjustments,
+        /* The order sheet has printed these two since it was written, but
+           nothing ever put them on an order, so every sheet read "N/A". */
+        inchargeName: String(pocName || "").trim(),
+        inchargePhone: String(pocPhone || "").trim(),
         products:
           quotation?.slots?.map((slot) => ({
             products: slot.Products?.map((product) => ({
@@ -664,6 +696,7 @@ const QuotationDetails = () => {
                  something other than the figure they were quoted. */
               productPrice: quoteLinePrice(product),
               total: product.total,
+              colour: product.colour || "",
             })),
           })) || [], // Default to empty array if no slots found
         slots:
@@ -713,6 +746,9 @@ const QuotationDetails = () => {
                 productQuoteDate: formatDateToDDMMYYYY(productData?.productQuoteDate) || quotation.quoteDate,
                 productEndDate: formatDateToDDMMYYYY(productData?.productEndDate) || quotation.endDate,
                 productSlot: productData?.productSlot || quotation.quoteTime,
+                /* The colour agreed on the quotation is what the order is
+                   fulfilled in, so it travels with the line. */
+                colour: product.colour || "",
               };
             }),
 
@@ -1010,6 +1046,7 @@ const QuotationDetails = () => {
         productQuoteDate: defaultQuoteDate,
         productEndDate: defaultEndDate,
         productSlot: defaultProductSlot,
+        colour: String(row.colour || "").trim(),
       };
     });
     const updatedSlots = quotation.slots && quotation.slots.length > 0
@@ -1058,6 +1095,7 @@ const QuotationDetails = () => {
           productSlot:
             pd.productSlot || p.productSlot || quotation.quoteTime || slot.quoteTime || null,
           StockAvailable: p.availableStock ?? p.StockAvailable,
+          colour: p.colour || "",
         };
       }),
     }));
@@ -1165,6 +1203,8 @@ const QuotationDetails = () => {
       product: allProducts.find((p) => String(p._id) === String(id)) || null,
       availableStock: 0,
       qty: 1,
+      /* Which colour this job wants it in - free text, empty by default. */
+      colour: "",
       loading: true,
     });
 
@@ -1192,6 +1232,10 @@ const QuotationDetails = () => {
       return { ...prev, qty };
     });
 
+  /* Typed as typed; the trim happens once, on the way to the API. */
+  const setPickColour = (value) =>
+    setPick((prev) => (prev ? { ...prev, colour: value } : prev));
+
   /* Moves the chosen product into the list and empties the picker, ready for
      the next one. The list is what gets saved; nothing is sent yet. */
   const commitPick = () => {
@@ -1212,6 +1256,13 @@ const QuotationDetails = () => {
       })
     );
   };
+
+  const setRowColour = (productId, value) =>
+    setAddRows((prev) =>
+      prev.map((r) =>
+        String(r.productId) === String(productId) ? { ...r, colour: value } : r
+      )
+    );
 
   const removeAddRow = (productId) =>
     setAddRows((prev) =>
@@ -1301,6 +1352,7 @@ const QuotationDetails = () => {
     setEditIdx(idx);
     setEditQty(qty);
     setEditPrice(item?.pricePerUnit || 0);
+    setEditColour(item?.colour || "");
 
     // preload current values into draft
     setEditDraft((prev) => ({
@@ -1422,6 +1474,7 @@ const QuotationDetails = () => {
             quantity: editQty,
             price: nextPrice,
             total: editQty * nextPrice,
+            colour: String(editColour || "").trim(),
             productQuoteDate: formatDateToDDMMYYYY(draft.productQuoteDate),
             productEndDate: formatDateToDDMMYYYY(draft.productEndDate),
             productSlot: draft.productSlot,
@@ -1440,6 +1493,7 @@ const QuotationDetails = () => {
           /* What the table and the cost summary add up, per day. */
           amount: editQty * nextPrice,
           total: editQty * nextPrice,
+          colour: String(editColour || "").trim(),
           productQuoteDate: formatDateToDDMMYYYY(draft.productQuoteDate),
           productEndDate: formatDateToDDMMYYYY(draft.productEndDate),
           productSlot: draft.productSlot,
@@ -1666,6 +1720,10 @@ const QuotationDetails = () => {
             productEndDate,
             productSlot,
             StockAvailable: p.availableStock,
+            /* Listed here for the same reason as the price: this payload
+               replaces the slots wholesale, so a field left out is a field
+               deleted from every line. */
+            colour: p.colour || "",
           };
         }),
       }));
@@ -2067,37 +2125,15 @@ const QuotationDetails = () => {
         </div>
       </div>
 
-      {/* ---- Client ---- */}
-      <div className="qd-top">
-        <Card className="qd-client">
-          <Card.Body>
-            <img src={logo} alt="" className="qd-client__logo" />
-            <div className="qd-client__text">
-              <h2 className="qd-client__name">
-                {(quotation?.clientName || "Unnamed client").toUpperCase()}
-              </h2>
-              <ul className="qd-client__meta">
-                {quotation?.clientNo ? (
-                  <li>
-                    <FaPhoneAlt /> {quotation.clientNo}
-                  </li>
-                ) : null}
-                {quotation?.placeaddress || quotation?.address ? (
-                  <li>
-                    <FaMapMarkerAlt />{" "}
-                    {quotation.placeaddress || quotation.address}
-                  </li>
-                ) : null}
-              </ul>
-            </div>
-          </Card.Body>
-        </Card>
+      {/* The client banner - logo, the name in capitals, phone and address -
+          used to sit here. Every line of it is repeated in the card right
+          below, under Company Name, Contact Number and Address, so it was a
+          second copy of the same three facts taking a band across the page.
+          The stage strip went from the same spot earlier for the same
+          reason: the status pill beside the title already says where this
+          quotation stands. OrderDetails keeps its own banner; this removes
+          only the quotation's. */}
 
-        {/* The stage strip - Quotation, Confirmed, Order Generated,
-            Completed - used to sit here. The status pill beside the page
-            title already says where the quotation stands, so this was the
-            same one word spread across half the width of the page. */}
-      </div>
       {/* Company and Event Details */}
       <Card className="mb-4 shadow-sm qd-card qd-details">
         <Card.Body className="p-4">
@@ -2267,6 +2303,7 @@ const QuotationDetails = () => {
                 </th>
                 <th style={{ width: 36 }} aria-label="Reorder" />
                 <th>Product</th>
+                <th>Colour</th>
                 <th>Slot Date</th>
                 <th>Image</th>
                 <th>Available</th>
@@ -2372,6 +2409,26 @@ const QuotationDetails = () => {
                       }}
                     >
                       {item.productName}
+                    </td>
+                    {/* Blank when none was asked for: most lines have no
+                        colour, and a column of dashes reads as a fault. */}
+                    <td style={{ verticalAlign: "middle" }}>
+                      {editIdx === idx ? (
+                        <Form.Control
+                          type="text"
+                          maxLength={80}
+                          value={editColour}
+                          onChange={(e) => setEditColour(e.target.value)}
+                          placeholder="Colour"
+                          style={{
+                            minWidth: 120,
+                            padding: "2px 6px",
+                            fontSize: 13,
+                          }}
+                        />
+                      ) : (
+                        item.colour || ""
+                      )}
                     </td>
                     <td style={{ verticalAlign: "middle", width: "25%" }}>
                       <div className="d-flex">
@@ -2557,11 +2614,11 @@ const QuotationDetails = () => {
                           title="Only this quotation changes; the product keeps its own price"
                         />
                       ) : (
-                        <>₹{price}</>
+                        <><M>₹{price}</M></>
                       )}
                     </td>
                     <td style={{ padding: "12px", verticalAlign: "middle" }}>
-                      ₹{item.amount * days}
+                      <M>₹{item.amount * days}</M>
                       {/* {total.toLocaleString(undefined, {
                         minimumFractionDigits: 2,
                       })} */}
@@ -2686,10 +2743,10 @@ const QuotationDetails = () => {
           {/* <div className="d-flex justify-content-between mb-2">
             <span style={{ fontWeight: "600" }}>Products Total:</span>
             <span style={{ fontWeight: "600" }}>
-              ₹
+              <M>₹
               {items
                 .reduce((sum, item) => sum + (item.amount * item?.days || 0), 0)
-                .toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                .toLocaleString(undefined, { minimumFractionDigits: 2 })}</M>
             </span>
           </div> */}
           {/* {quotation?.discount != 0 && <div className="d-flex justify-content-between mb-2">
@@ -2698,11 +2755,11 @@ const QuotationDetails = () => {
           </div>} */}
           <div className="d-flex justify-content-between mb-2" style={{ fontWeight: "600" }}>
             <span>{quotation?.discount != 0 ? "Total amount before discount:" : "Total amount:"}</span>
-            <span>₹{(quotation.allProductsTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            <span><M>₹{(quotation.allProductsTotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span>
           </div>
           {(quotation?.discount != 0 || editDiscount) && <div className="d-flex justify-content-between mb-2">
             <span>Discount ({(quotation.discount || 0).toFixed(2)}%):</span>
-            {/* <span>-₹{(quotation.discount / 100 * quotation.allProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span> */}
+            {/* <span>-<M>₹{(quotation.discount / 100 * quotation.allProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span> */}
             {!editDiscount ? (
               <>
                 <div className="d-flex align-items-center">
@@ -2712,7 +2769,7 @@ const QuotationDetails = () => {
                     <FaEdit />
                   </Button>
                   {/* {console.log(`quotation.discount: `, quotation.discount)} */}
-                  <span>-₹{(quotation.discount / 100 * quotation.allProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span>-<M>₹{(quotation.discount / 100 * quotation.allProductsTotal).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span>
                 </div>
               </>
             ) : (
@@ -2755,21 +2812,21 @@ const QuotationDetails = () => {
           </div>}
           {(quotation?.discount != 0 || editDiscount) && <div className="d-flex justify-content-between mb-2" style={{ fontWeight: "600" }}>
             <span>Total amount after discount:</span>
-            <span>₹{(quotation.afterDiscount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            <span><M>₹{(quotation.afterDiscount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span>
           </div>}
           <div className="d-flex justify-content-between mb-2">
             <span>Transportation:</span>
-            {/* <span>₹{(quotation.transportcharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span> */}
+            {/* <span><M>₹{(quotation.transportcharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span> */}
             {!editTransport ? (
               <>
                 <div className="d-flex align-items-center">
                   <Button variant="link" size="sm"
-                    disabled={quotation.status === "cancelled" || quotation.status === "send"}
+                    disabled={!canSeeMoney() || quotation.status === "cancelled" || quotation.status === "send"}
                     onClick={() => setEditTransport(true)}>
                     <FaEdit />
                   </Button>
                   <span className="">
-                    ₹{(quotation.transportcharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    <M>₹{(quotation.transportcharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M>
                   </span>
                 </div>
               </>
@@ -2811,17 +2868,17 @@ const QuotationDetails = () => {
           </div>
           <div className="d-flex justify-content-between mb-2">
             <span>Manpower Charge:</span>
-            {/* <span>₹{(quotation.labourecharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span> */}
+            {/* <span><M>₹{(quotation.labourecharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span> */}
             {!editManPower ? (
               <>
                 <div className="d-flex align-items-center">
                   <Button variant="link" size="sm"
-                    disabled={quotation.status === "cancelled" || quotation.status === "send"}
+                    disabled={!canSeeMoney() || quotation.status === "cancelled" || quotation.status === "send"}
                     onClick={() => setEditManPower(true)}>
                     <FaEdit />
                   </Button>
                   <span className="">
-                    ₹{(quotation.labourecharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    <M>₹{(quotation.labourecharge || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M>
                   </span>
                 </div>
               </>
@@ -2873,7 +2930,7 @@ const QuotationDetails = () => {
                     <FaEdit />
                   </Button>
                   <span className="me-2">
-                    ₹{(quotation.refurbishment || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    <M>₹{(quotation.refurbishment || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M>
                   </span>
                 </div>
               </>
@@ -2912,12 +2969,12 @@ const QuotationDetails = () => {
               <>
                 <div className="d-flex align-items-center">
                   <Button variant="link" size="sm"
-                    disabled={quotation.status === "cancelled" || quotation.status === "send"}
+                    disabled={!canSeeMoney() || quotation.status === "cancelled" || quotation.status === "send"}
                     onClick={() => { setEditMode(true); setRefurbishment(quotation.refurbishment || 0); }}>
                     <FaEdit />
                   </Button>
                   <span className="">
-                    ₹{(quotation.refurbishment || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    <M>₹{(quotation.refurbishment || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M>
                   </span>
                 </div>
               </>
@@ -2961,16 +3018,16 @@ const QuotationDetails = () => {
           {/* <div className="d-flex justify-content-between mb-2">
             <span>Round Off:</span>
             <span>
-              ₹{(quotation.adjustments || quotation.roundOff || 0).toFixed(2)}
+              <M>₹{(quotation.adjustments || quotation.roundOff || 0).toFixed(2)}</M>
             </span>
           </div> */}
           {<div className="d-flex justify-content-between mb-2" style={{ fontWeight: "600" }}>
             <span>Sub-Total:</span>
-            <span>₹{(quotation?.totalWithCharges || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            <span><M>₹{(quotation?.totalWithCharges || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span>
           </div>}
           {quotation?.GST != 0 && <div className="d-flex justify-content-between mb-2">
             <span>GST ({(quotation?.GST || 0).toFixed(2)}%):</span>
-            <span>₹{(quotation?.gstAmt || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            <span><M>₹{(quotation?.gstAmt || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</M></span>
           </div>}
           <hr style={{ borderColor: "#e0e0e0" }} />
           <div
@@ -2979,16 +3036,16 @@ const QuotationDetails = () => {
           >
             <span>Grand Total:</span>
             {/* <span>
-              ₹
+              <M>₹
               {(quotation.GrandTotal || quotation.grandTotal || 0).toLocaleString(undefined, {
                 minimumFractionDigits: 2,
-              })}
+              })}</M>
             </span> */}
             <span>
-              ₹{(quotation?.finalTotal ?? 0)
+              <M>₹{(quotation?.finalTotal ?? 0)
                 .toLocaleString("en-IN", {
                   minimumFractionDigits: 2,
-                })}
+                })}</M>
             </span>
           </div>
         </Card.Body>
@@ -3048,7 +3105,7 @@ const QuotationDetails = () => {
             onMouseOver={(e) => (e.target.style.transform = "scale(1.05)")}
             onMouseOut={(e) => (e.target.style.transform = "scale(1)")}
             // onClick={handleShowGenerateModal}
-            onClick={handleGenerateOrder}
+            onClick={openContactModal}
           >
             Generate Order
           </BusyButton>
@@ -3092,7 +3149,81 @@ const QuotationDetails = () => {
         </Card.Body>
       </Card>
 
+      {/* Point of contact, asked once, as the order is raised. One field:
+          the number the warehouse rings on the day. It is pre-filled from
+          the quotation, so confirming is a single click, and it can be left
+          blank and added later on the order itself. */}
+      <Modal
+        show={showContactModal}
+        onHide={() => setShowContactModal(false)}
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title style={{ fontWeight: 600, color: "#2c3e50" }}>
+            Generate Order
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <Form
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmContactAndGenerate();
+            }}
+          >
+            <Form.Group className="mb-3" controlId="qd-poc-phone">
+              <Form.Label style={{ fontWeight: 500, color: "#34495e" }}>
+                Point of Contact
+              </Form.Label>
+              <Form.Control
+                type="text"
+                value={pocPhone}
+                maxLength={60}
+                onChange={(e) => setPocPhone(e.target.value)}
+                placeholder="Phone number to call on the day"
+                autoFocus
+              />
+              <Form.Text muted>
+                The warehouse sees this on the order. Optional - it can be
+                added or changed on the order afterwards.
+              </Form.Text>
+            </Form.Group>
+
+            <Form.Group className="mb-1" controlId="qd-poc-name">
+              <Form.Label style={{ fontWeight: 500, color: "#34495e" }}>
+                Incharge Name
+              </Form.Label>
+              <Form.Control
+                type="text"
+                value={pocName}
+                maxLength={120}
+                onChange={(e) => setPocName(e.target.value)}
+                placeholder="Who to ask for"
+              />
+            </Form.Group>
+          </Form>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setShowContactModal(false)}
+            disabled={paymentLoading}
+          >
+            Cancel
+          </Button>
+          <BusyButton
+            variant="primary"
+            size="sm"
+            onClick={confirmContactAndGenerate}
+            disabled={paymentLoading}
+          >
+            Generate Order
+          </BusyButton>
+        </Modal.Footer>
+      </Modal>
+
       {/* Add Payment Modal */}
+      <MoneyOnly>
       <Modal
         show={showGenerateModal}
         onHide={handleCloseGenerateModal}
@@ -3292,6 +3423,7 @@ const QuotationDetails = () => {
           </Button>
         </Modal.Footer>
       </Modal>
+      </MoneyOnly>
 
       {/* add product  */}
       <Modal show={showAdd} onHide={handleCloseAdd} centered size="lg">
@@ -3368,13 +3500,31 @@ const QuotationDetails = () => {
 
                   <div className="qa-pick__cell">
                     <span className="qa-pick__cap">Price each</span>
-                    <strong>&#8377;{priceOf(pick)}</strong>
+                    <strong><M>&#8377;{priceOf(pick)}</M></strong>
                   </div>
 
                   <div className="qa-pick__cell">
                     <span className="qa-pick__cap">Line total</span>
-                    <strong>&#8377;{lineTotalOf(pick)}</strong>
+                    <strong><M>&#8377;{lineTotalOf(pick)}</M></strong>
                   </div>
+                </div>
+
+                {/* Colour names run long - "Rani Pink, Baby Pink & White" -
+                    so this gets a line of its own. */}
+                <div className="qa-pick__colour">
+                  <label className="qa-pick__cap" htmlFor="qt-pick-colour">
+                    Colour
+                  </label>
+                  <Form.Control
+                    id="qt-pick-colour"
+                    type="text"
+                    size="sm"
+                    maxLength={80}
+                    value={pick.colour || ""}
+                    onChange={(e) => setPickColour(e.target.value)}
+                    placeholder="Which colour for this quotation? Leave blank if it does not matter"
+                    disabled={pick.loading}
+                  />
                 </div>
 
                 {!pick.loading && pick.availableStock <= 0 ? (
@@ -3434,6 +3584,20 @@ const QuotationDetails = () => {
                             Cannot exceed {row.availableStock}
                           </span>
                         ) : null}
+                        <Form.Control
+                          type="text"
+                          size="sm"
+                          maxLength={80}
+                          className="qa-picked__colour"
+                          value={row.colour || ""}
+                          onChange={(e) =>
+                            setRowColour(row.productId, e.target.value)
+                          }
+                          placeholder="Colour (optional)"
+                          aria-label={`Colour for ${
+                            row.product?.ProductName || "product"
+                          }`}
+                        />
                       </span>
 
                       <span className="text-center">
@@ -3459,9 +3623,9 @@ const QuotationDetails = () => {
                         />
                       </span>
 
-                      <span className="text-end">&#8377;{price}</span>
+                      <span className="text-end"><M>&#8377;{price}</M></span>
                       <span className="text-end qa-picked__total">
-                        &#8377;{lineTotalOf(row)}
+                        <M>&#8377;{lineTotalOf(row)}</M>
                       </span>
 
                       <span className="text-end">
@@ -3486,7 +3650,7 @@ const QuotationDetails = () => {
                     {addRows.length === 1 ? "product" : "products"} on the list
                   </span>
                   <span className="qa-picked__sum">
-                    &#8377;{addRowsTotal}
+                    <M>&#8377;{addRowsTotal}</M>
                   </span>
                 </div>
               </div>

@@ -44,6 +44,7 @@ import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import BusyButton from "../../components/BusyButton";
 import AddressEdit from "../../components/AddressEdit";
+import { M, money } from "../../money";
 
 /**
  * Availability for a set of products over a date range.
@@ -152,6 +153,8 @@ const OrderDetails = () => {
      quantity being typed. Separate from addRows, which is the queue behind
      it, so one product can be added without ever touching that queue. */
   const [pick, setPick] = useState(null);
+  /* The colour being typed on the row under edit. */
+  const [editColour, setEditColour] = useState("");
   /* productIds ticked in the products table, for deleting several at once. */
   const [selectedProducts, setSelectedProducts] = useState([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -221,6 +224,33 @@ const OrderDetails = () => {
       console.error("handleSaveAddress error:", err);
       toast.error(
         err?.response?.data?.message || "Failed to update address"
+      );
+      throw err;
+    }
+  };
+
+  /**
+   * The point of contact - the number the warehouse rings on the day.
+   *
+   * Its own endpoint rather than updateOrderFields, which coerces every
+   * field it is handed with Number() and would refuse a phone number
+   * outright. Blank is allowed: a wrong number is worse than none.
+   */
+  const handleSaveContact = async (inchargePhone) => {
+    try {
+      const res = await axios.put(`${ApiURL}/order/updateContact`, {
+        orderId: order?._id,
+        inchargePhone,
+      });
+      const saved = res?.data?.updatedOrder?.inchargePhone ?? inchargePhone;
+      setOrder((prev) => (prev ? { ...prev, inchargePhone: saved } : prev));
+      toast.success(
+        saved ? "Point of contact updated" : "Point of contact cleared"
+      );
+    } catch (err) {
+      console.error("handleSaveContact error:", err);
+      toast.error(
+        err?.response?.data?.message || "Failed to update point of contact"
       );
       throw err;
     }
@@ -847,6 +877,9 @@ const OrderDetails = () => {
       product: allProducts.find((p) => String(p._id) === String(id)) || null,
       availableStock: 0,
       qty: 1,
+      /* Free text, and empty until somebody types one - most lines have no
+         colour to state and must not be made to invent one. */
+      colour: "",
       loading: true,
     });
 
@@ -877,6 +910,11 @@ const OrderDetails = () => {
       return { ...prev, qty };
     });
 
+  /* Typed as typed. The trim happens once, on the way to the API, so the
+     field does not fight the user mid-word. */
+  const setPickColour = (value) =>
+    setPick((prev) => (prev ? { ...prev, colour: value } : prev));
+
   /* Moves the pick into the queue so a second product can be chosen. Only
      needed for the second one onwards; Add saves the pick on its own. */
   const commitPick = () => {
@@ -897,6 +935,13 @@ const OrderDetails = () => {
       })
     );
   };
+
+  const setRowColour = (productId, value) =>
+    setAddRows((prev) =>
+      prev.map((r) =>
+        String(r.productId) === String(productId) ? { ...r, colour: value } : r
+      )
+    );
 
   const removeAddRow = (productId) =>
     setAddRows((prev) =>
@@ -976,6 +1021,7 @@ const OrderDetails = () => {
             productQuoteDate: slot.quoteDate,
             productEndDate: slot.endDate,
             productSlot: "Slot 1: 7:00 AM to 11:00 PM",
+            colour: String(row.colour || "").trim(),
           }
         );
         if (response.status === 200) {
@@ -1032,10 +1078,11 @@ const OrderDetails = () => {
 
 
   // Edit product logic
-  const handleEdit = (idx, qty, price) => {
+  const handleEdit = (idx, qty, price, colour) => {
     setEditIdx(idx);
     setEditQty(qty);
     setEditPrice(Number(price) || 0);
+    setEditColour(colour || "");
   };
 
   const handleEditSave = async (idx) => {
@@ -1104,6 +1151,7 @@ const OrderDetails = () => {
           productQuoteDate: productQuoteDate || order.slots[0].products[idx]?.productQuoteDate || order.slots[0].quoteDate,
           productEndDate: productEndDate || order.slots[0].products[idx]?.productEndDate || order.slots[0].endDate,
           productSlot, // Slot information
+          colour: String(editColour || "").trim(),
         }
       );
 
@@ -1119,6 +1167,7 @@ const OrderDetails = () => {
               ? {
                 ...prod,
                 quantity: editQty, // Set the updated quantity
+                colour: String(editColour || "").trim(),
                 productPrice: editPrice === "" ? prod.productPrice : Number(editPrice),
                 total:
                   editQty *
@@ -1633,7 +1682,7 @@ const OrderDetails = () => {
       toast.error("Amount cannot be empty or zero")
       return
     } else if (paymentData.amount > order?.GrandTotal) {
-      toast.error(`Max allowed to be paid is: ${order?.GrandTotal}`)
+      toast.error(`Max allowed to be paid is: ${money(order?.GrandTotal)}`)
       return
     }
 
@@ -1962,6 +2011,25 @@ const OrderDetails = () => {
                     />
                   </span>
                 </div>
+                {/* The number the warehouse rings on the day. Shown to
+                    every role - it is a phone number, not a figure - and
+                    the pencil adds one that was never set as readily as it
+                    corrects one that was. */}
+                <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
+                  <span style={labelStyle}>Point of Contact:</span>
+                  <span style={valueStyle}>
+                    <AddressEdit
+                      value={order.inchargePhone || ""}
+                      onSave={handleSaveContact}
+                      disabled={pdfMode || order?.orderStatus === "cancelled"}
+                      placeholder="Not set"
+                      label="point of contact"
+                      inputPlaceholder="Phone number"
+                      maxLength={60}
+                      allowEmpty
+                    />
+                  </span>
+                </div>
               </div>
 
               <div className="od-pane od-pane--cost">
@@ -1979,7 +2047,7 @@ const OrderDetails = () => {
                       ? "Total amount before discount:"
                       : "Total amount:"}
                   </span>
-                  <span style={valueStyle}>₹ {allProductsTotal || 0}</span>
+                  <span style={valueStyle}><M>₹ {allProductsTotal || 0}</M></span>
                 </div>
 
                 {/* 588 of the 1,759 orders carry a discount, and it was
@@ -1991,11 +2059,11 @@ const OrderDetails = () => {
                       <span style={labelStyle}>
                         Discount ({Number(order?.discount || 0).toFixed(2)}%):
                       </span>
-                      <span style={valueStyle}>- ₹ {discountAmount}</span>
+                      <span style={valueStyle}>- <M>₹ {discountAmount}</M></span>
                     </div>
                     <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                       <span style={labelStyle}>Total amount after discount:</span>
-                      <span style={valueStyle}>₹ {totalBeforeCharges || 0}</span>
+                      <span style={valueStyle}><M>₹ {totalBeforeCharges || 0}</M></span>
                     </div>
                   </>
                 ) : null}
@@ -2008,7 +2076,7 @@ const OrderDetails = () => {
                   {!isEditingManpower ? (
                     <>
                       <span style={valueStyle}>
-                        ₹ {order?.labourecharge ?? 0}
+                        <M>₹ {order?.labourecharge ?? 0}</M>
                       </span>
 
                       <Button
@@ -2065,7 +2133,7 @@ const OrderDetails = () => {
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>Transportation:</span>
-                  <span style={valueStyle}>₹ {order.transportcharge}</span>
+                  <span style={valueStyle}><M>₹ {order.transportcharge}</M></span>
                 </div>
                 <div
                   className="mb-1"
@@ -2076,7 +2144,7 @@ const OrderDetails = () => {
                   {!isEditingTransport ? (
                     <>
                       <span style={valueStyle}>
-                        ₹ {order.additionalTransportation ?? 0}
+                        <M>₹ {order.additionalTransportation ?? 0}</M>
                       </span>
                       <Button
                         variant="link"
@@ -2133,24 +2201,24 @@ const OrderDetails = () => {
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>Reupholestry:</span>
                   <span style={valueStyle}>
-                    ₹ {order?.refurbishmentAmount ?? 0}
+                    <M>₹ {order?.refurbishmentAmount ?? 0}</M>
                   </span>
                 </div>
 
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>Sub-Total:</span>
-                  <span style={valueStyle}>₹ {totalAfterCharges || 'N/A'}</span>
+                  <span style={valueStyle}><M>₹ {totalAfterCharges || 'N/A'}</M></span>
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>
                     GST ({Number(order?.GST || 0).toFixed(2)}%):
                   </span>
-                  <span style={valueStyle}>₹ {gstAmount || 'N/A'}</span>
+                  <span style={valueStyle}><M>₹ {gstAmount || 'N/A'}</M></span>
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>Grand Total:</span>
-                  {/* <span style={valueStyle}>₹ {grandTotal}</span> */}
-                  <span style={valueStyle}>₹ {order?.GrandTotal || "N/A"}</span>
+                  {/* <span style={valueStyle}><M>₹ {grandTotal}</M></span> */}
+                  <span style={valueStyle}><M>₹ {order?.GrandTotal || "N/A"}</M></span>
                 </div>
                 {/* )} */}
 
@@ -2163,7 +2231,7 @@ const OrderDetails = () => {
                   <span style={labelStyle}>Roundoff:</span>
                   {!isEditingRoundOff ? (
                     <>
-                      <span style={valueStyle}>₹ {roundOff}</span>
+                      <span style={valueStyle}><M>₹ {roundOff}</M></span>
                       <Button
                         variant="link"
                         size="sm"
@@ -2201,11 +2269,11 @@ const OrderDetails = () => {
                 </div> */}
                 {/* <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>paid so far:</span>
-                  <span style={valueStyle}>₹ {amountPaid}</span>
+                  <span style={valueStyle}><M>₹ {amountPaid}</M></span>
                 </div>
                 <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
                   <span style={labelStyle}>remaining pay:</span>
-                  <span style={valueStyle}>₹ {amountPending}</span>
+                  <span style={valueStyle}><M>₹ {amountPending}</M></span>
                 </div> */}
               </div>
             </div>
@@ -2318,6 +2386,7 @@ const OrderDetails = () => {
                     {!pdfMode && <th style={{ width: 36 }} aria-label="Reorder" />}
                     <th>Slot Date</th>
                     <th>Product Name</th>
+                    <th>Colour</th>
                     <th>Product img</th>
                     {!pdfMode && <th>Remaining Stock</th>}
                     <th>Selected Qty</th>
@@ -2546,6 +2615,27 @@ const OrderDetails = () => {
                         </td>
 
                         <td>{resolveProductName(prod)}</td>
+                        {/* Blank rather than a placeholder: most lines have
+                            no colour, and a column of dashes reads as a
+                            fault rather than as nothing to say. */}
+                        <td style={{ verticalAlign: "middle" }}>
+                          {editIdx === idx && !pdfMode ? (
+                            <Form.Control
+                              type="text"
+                              maxLength={80}
+                              value={editColour}
+                              onChange={(e) => setEditColour(e.target.value)}
+                              placeholder="Colour"
+                              style={{
+                                minWidth: 120,
+                                padding: "2px 6px",
+                                fontSize: 13,
+                              }}
+                            />
+                          ) : (
+                            prod.colour || ""
+                          )}
+                        </td>
                         <td>
                           <img
                             src={`${prod.ProductIcon}`}
@@ -2613,13 +2703,13 @@ const OrderDetails = () => {
                                 title="Only this order changes; the product keeps its own price"
                               />
                             ) : (
-                              <>&#8377;{Number(prod.productPrice) || 0}</>
+                              <><M>&#8377;{Number(prod.productPrice) || 0}</M></>
                             )}
                           </td>
                         )}
                         {/* you have t comment these 2 */}
-                        {/* <td>₹{(prod.productPrice)}</td> */}
-                        {/* <td>₹{prod.productTotal}</td> */}
+                        {/* <td><M>₹{(prod.productPrice)}</M></td> */}
+                        {/* <td><M>₹{prod.productTotal}</M></td> */}
                         {/* {(idx === 0) && console.log(`prod.total * days: ${prod.total * days} prod.productName: ${prod.productName}prod.total: ${prod.total}`)} */}
                         {!pdfMode && (
                           <td>
@@ -2649,7 +2739,7 @@ const OrderDetails = () => {
                                   size="sm"
                                   style={{ color: "#157347", padding: 0 }}
                                   onClick={() =>
-                                    handleEdit(idx, prod.quantity, prod.productPrice)
+                                    handleEdit(idx, prod.quantity, prod.productPrice, prod.colour)
                                   }
                                   disabled={
                                     order && order.orderStatus === "cancelled"
@@ -2686,7 +2776,7 @@ const OrderDetails = () => {
                           <strong>Products Total:</strong>
                         </td>
                         <td className="text-end">
-                          <strong>₹{products.reduce((acc, curr) => acc + curr?.productTotal, 0)}</strong>
+                          <strong><M>₹{products.reduce((acc, curr) => acc + curr?.productTotal, 0)}</M></strong>
                         </td>
                       </tr>
                     )}
@@ -2697,7 +2787,7 @@ const OrderDetails = () => {
                           <strong>Paid Total:</strong>
                         </td>
                         <td className="text-end">
-                          <strong>₹{order?.payments.reduce((acc, curr) => acc + curr?.advancedAmount, 0)}</strong>
+                          <strong><M>₹{order?.payments.reduce((acc, curr) => acc + curr?.advancedAmount, 0)}</M></strong>
                         </td>
                       </tr>
                     )} */}
@@ -2973,13 +3063,32 @@ const OrderDetails = () => {
 
                     <div className="qa-pick__cell">
                       <span className="qa-pick__cap">Price each</span>
-                      <strong>&#8377;{priceOf(pick)}</strong>
+                      <strong><M>&#8377;{priceOf(pick)}</M></strong>
                     </div>
 
                     <div className="qa-pick__cell">
                       <span className="qa-pick__cap">Line total</span>
-                      <strong>&#8377;{lineTotalOf(pick)}</strong>
+                      <strong><M>&#8377;{lineTotalOf(pick)}</M></strong>
                     </div>
+                  </div>
+
+                  {/* Colour names run long - "Rani Pink, Baby Pink & White"
+                      - so this gets a full line rather than a fifth column
+                      squeezed into the figures above. */}
+                  <div className="qa-pick__colour">
+                    <label className="qa-pick__cap" htmlFor="qa-pick-colour">
+                      Colour
+                    </label>
+                    <Form.Control
+                      id="qa-pick-colour"
+                      type="text"
+                      size="sm"
+                      maxLength={80}
+                      value={pick.colour || ""}
+                      onChange={(e) => setPickColour(e.target.value)}
+                      placeholder="Which colour for this order? Leave blank if it does not matter"
+                      disabled={pick.loading}
+                    />
                   </div>
 
                   {!pick.loading && pick.availableStock <= 0 ? (
@@ -3039,6 +3148,20 @@ const OrderDetails = () => {
                               Cannot exceed {row.availableStock}
                             </span>
                           ) : null}
+                          <Form.Control
+                            type="text"
+                            size="sm"
+                            maxLength={80}
+                            className="qa-picked__colour"
+                            value={row.colour || ""}
+                            onChange={(e) =>
+                              setRowColour(row.productId, e.target.value)
+                            }
+                            placeholder="Colour (optional)"
+                            aria-label={`Colour for ${
+                              row.product?.ProductName || "product"
+                            }`}
+                          />
                         </span>
 
                         <span className="text-center">
@@ -3064,9 +3187,9 @@ const OrderDetails = () => {
                           />
                         </span>
 
-                        <span className="text-end">&#8377;{price}</span>
+                        <span className="text-end"><M>&#8377;{price}</M></span>
                         <span className="text-end qa-picked__total">
-                          &#8377;{lineTotalOf(row)}
+                          <M>&#8377;{lineTotalOf(row)}</M>
                         </span>
 
                         <span className="text-end">
@@ -3091,7 +3214,7 @@ const OrderDetails = () => {
                       {addRows.length === 1 ? "product" : "products"} on the list
                     </span>
                     <span className="qa-picked__sum">
-                      &#8377;{addRowsTotal}
+                      <M>&#8377;{addRowsTotal}</M>
                     </span>
                   </div>
                 </div>

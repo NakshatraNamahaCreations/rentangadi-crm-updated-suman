@@ -29,6 +29,7 @@ import * as XLSX from "xlsx";
 import { ApiURL } from "../../api";
 import Pagination from "../../components/Pagination";
 import { toast } from "react-hot-toast";
+import { M, money } from "../../money";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
@@ -264,7 +265,7 @@ const ProductReports = () => {
       const rows = products.map((p, i) => ({
         "#": i + 1,
         Product: p.name || "",
-        "Total Revenue": Number(p.totalRevenue) || 0,
+        "Total Revenue": money(Number(p.totalRevenue) || 0),
         "Share %": totals.revenue
           ? Number((((Number(p.totalRevenue) || 0) / totals.revenue) * 100).toFixed(2))
           : 0,
@@ -314,7 +315,7 @@ const ProductReports = () => {
         padding: 10,
         cornerRadius: 8,
         displayColors: false,
-        callbacks: { label: (ctx) => " ₹" + inr(ctx.raw) },
+        callbacks: { label: (ctx) => money(" ₹" + inr(ctx.raw)) },
       },
     },
     scales: {
@@ -323,7 +324,7 @@ const ProductReports = () => {
         ticks: {
           color: "#94A3B8",
           font: { family: "Poppins", size: 11 },
-          callback: (v) => "₹" + compactInr(v),
+          callback: (v) => money("₹" + compactInr(v)),
         },
         grid: { color: "#EEF2F7", drawTicks: false },
         border: { display: false },
@@ -349,7 +350,7 @@ const ProductReports = () => {
     {
       key: "rev",
       label: "Total Revenue",
-      value: "₹ " + compactInr(totals.revenue),
+      value: money("₹ " + compactInr(totals.revenue)),
       icon: FaRupeeSign,
       tone: "blue",
       delta: totals.revenueDelta,
@@ -358,7 +359,7 @@ const ProductReports = () => {
       key: "top",
       label: "Top Performing Product",
       value: totals.top?.name || "—",
-      sub: totals.top ? "₹" + inr(totals.top.totalRevenue) + " revenue" : "",
+      sub: totals.top ? money("₹" + inr(totals.top.totalRevenue) + " revenue") : "",
       icon: FaTrophy,
       tone: "amber",
       small: true,
@@ -366,7 +367,7 @@ const ProductReports = () => {
     {
       key: "avg",
       label: "Avg. Revenue / Product",
-      value: "₹ " + compactInr(totals.avg),
+      value: money("₹ " + compactInr(totals.avg)),
       icon: FaChartBar,
       tone: "green",
       delta: totals.avgDelta,
@@ -598,7 +599,7 @@ const ProductReports = () => {
                   products, {filterLabel}
                 </span>
                 <span className="rp-filterbar__sum">
-                  &#8377;{inr(filtered.revenue)}
+                  <M>&#8377;{inr(filtered.revenue)}</M>
                   <i>{filtered.share.toFixed(1)}% of the period</i>
                 </span>
                 <button
@@ -663,7 +664,7 @@ const ProductReports = () => {
                             <span className="rp-rank">{pageStart + i + 1}</span>
                           </td>
                           <td className="rt-mini__strong">{p.name || "—"}</td>
-                          <td className="text-end eq-amount">&#8377;{inr(rev)}</td>
+                          <td className="text-end eq-amount"><M>&#8377;{inr(rev)}</M></td>
                           <td className="text-end">
                             <span className="rp-share">
                               <b>{share.toFixed(1)}%</b>

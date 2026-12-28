@@ -47,6 +47,7 @@ import PendingQuotationsModal from "../../components/PendingQuotationsModal";
 import BlockedOrdersModal from "../../components/BlockedOrdersModal";
 import BusyButton from "../../components/BusyButton";
 import AddressEdit from "../../components/AddressEdit";
+import { M, canSeeMoney } from "../../money";
 
 const EnquiryDetails = () => {
   const { id } = useParams();
@@ -313,6 +314,24 @@ const EnquiryDetails = () => {
     totalAfterCharges + gstAmt + Number(roundOff || 0)
   );
 
+  /* The box above this table has always written `search` and nothing has
+     ever read it, so typing in it did nothing. It filters the rows now.
+     Matched against productName, which is the name the row prints -
+     getProductNameById is declared further down this component and would
+     be in its temporal dead zone here. */
+  const confirmRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const rows = filteredProducts || [];
+    if (!q) return rows;
+    return rows.filter((p) =>
+      String(p?.productName || "").toLowerCase().includes(q)
+    );
+  }, [filteredProducts, search]);
+
+  /* #, Product Name, Order Qty, Available, Blocked, Under Quotations,
+     Status - and Action while the enquiry can still be confirmed. */
+  const confirmColSpan = enquiry?.status === "not send" ? 8 : 7;
+
   const isAnyProductInsufficient = filteredProducts.some((p) => {
     const orderQty =
       enquiry?.products?.find((ep) => String(ep.productId) === String(p.productId))
@@ -464,6 +483,8 @@ const EnquiryDetails = () => {
       productId: id,
       product: allProducts.find((p) => String(p._id) === String(id)) || null,
       qty: 1,
+      /* Which colour this job wants it in - free text, empty by default. */
+      colour: "",
     });
   };
 
@@ -474,6 +495,10 @@ const EnquiryDetails = () => {
       if (raw === "") return { ...prev, qty: "" };
       return { ...prev, qty: Math.max(1, Number(raw) || 1) };
     });
+
+  /* Typed as typed; the trim happens once, on the way to the API. */
+  const setPickColour = (value) =>
+    setPick((prev) => (prev ? { ...prev, colour: value } : prev));
 
   /* Moves the pick into the queue so a second product can be chosen. Only
      needed for the second one onwards; Add saves the pick on its own. */
@@ -493,6 +518,13 @@ const EnquiryDetails = () => {
       })
     );
   };
+
+  const setRowColour = (productId, value) =>
+    setAddRows((prev) =>
+      prev.map((r) =>
+        String(r.productId) === String(productId) ? { ...r, colour: value } : r
+      )
+    );
 
   const removeAddRow = (productId) =>
     setAddRows((prev) =>
@@ -568,6 +600,7 @@ const EnquiryDetails = () => {
             qty,
             price: Number(row.product.ProductPrice),
             total: qty * Number(row.product.ProductPrice),
+            colour: String(row.colour || "").trim(),
           },
         ];
       }, [...(enquiry?.products || [])]);
@@ -586,6 +619,9 @@ const EnquiryDetails = () => {
           qty: p.qty,
           price: p.price,
           total: p.total,
+          /* Listed explicitly, so adding one product does not strip the
+             colour off every other line on the enquiry. */
+          colour: p.colour || "",
         })),
         category: enquiry.category || "",
         discount: enquiry.discount || 0,
@@ -938,6 +974,7 @@ const EnquiryDetails = () => {
               <tr>
                 <th>#</th>
                 <th>Product Name</th>
+                <th>Colour</th>
                 <th>Stock</th>
                 <th>Qty</th>
                 <th>Price</th>
@@ -985,6 +1022,9 @@ const EnquiryDetails = () => {
                         </span>
                       </div>
                     </td>
+                    {/* Blank when none was asked for; set on the enquiry
+                        form, which is where it can still be changed. */}
+                    <td>{p.colour || ""}</td>
                     <td>{stock}</td>
                     <td>
                       {editIdx === p.productId ? (
@@ -1003,8 +1043,8 @@ const EnquiryDetails = () => {
                         p.qty
                       )}
                     </td>
-                    <td>₹{p.price}</td>
-                    <td>₹{p.qty * p.price}</td>
+                    <td><M>₹{p.price}</M></td>
+                    <td><M>₹{p.qty * p.price}</M></td>
               
 
                     {enquiry?.status === "not send" && (
@@ -1087,20 +1127,27 @@ const EnquiryDetails = () => {
                     <th>Product Name</th>
                     <th>Order Qty</th>
                     <th>Available</th>
+                    {/* The same two the Inventory table below carries, so a
+                        line can be judged here without scrolling down to it:
+                        what orders are holding, and what other quotations
+                        are asking for. Both numbers come from the one
+                        /inventory/filter call that already fills this row. */}
+                    <th>Blocked</th>
+                    <th>Under Quotations</th>
                     <th>Status</th>
                     {enquiry?.status === "not send" && <th>Action</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredProducts?.length === 0 && (
+                  {confirmRows.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="text-center text-muted">
+                      <td colSpan={confirmColSpan} className="text-center text-muted">
                         No products found.
                       </td>
                     </tr>
                   )}
 
-                  {filteredProducts?.map((p, idx) => {
+                  {confirmRows.map((p, idx) => {
                     const orderQty =
                       enquiry?.products?.find(
                         (ap) => String(ap.productId) === String(p.productId)
@@ -1116,6 +1163,48 @@ const EnquiryDetails = () => {
                         <td>{p.productName}</td>
                         <td>{orderQty}</td>
                         <td>{p.availableStock}</td>
+
+                        <td>
+                          {Number(p.reservedStock) > 0 ? (
+                            <button
+                              type="button"
+                              className="uq-link"
+                              title="See which orders are holding this product"
+                              onClick={() => setBlockedOrdersRow(p)}
+                            >
+                              {p.reservedStock}
+                            </button>
+                          ) : (
+                            <span className="uq-plain">0</span>
+                          )}
+                        </td>
+
+                        <td
+                          style={
+                            Number(p.availableStock) < Number(p.pendingQuotationQty)
+                              ? { color: "#D97706", fontWeight: 700 }
+                              : {}
+                          }
+                        >
+                          {Number(p.pendingQuotationQty) > 0 ? (
+                            <button
+                              type="button"
+                              className={
+                                "uq-link" +
+                                (Number(p.availableStock) < Number(p.pendingQuotationQty)
+                                  ? " is-over"
+                                  : "")
+                              }
+                              title="See which quotations hold this product"
+                              onClick={() => setUnderQuotationsRow(p)}
+                            >
+                              {p.pendingQuotationQty}
+                            </button>
+                          ) : (
+                            <span className="uq-plain">0</span>
+                          )}
+                        </td>
+
                         <td>
                           {enquiry?.status === "not send" ? (
                             confirmed[p.productId] ? (
@@ -1175,11 +1264,11 @@ const EnquiryDetails = () => {
                     </li>
                     <li>
                       <span>Transport charge</span>
-                      <b>&#8377;{enquiry.quotationData.transportcharge || 0}</b>
+                      <b><M>&#8377;{enquiry.quotationData.transportcharge || 0}</M></b>
                     </li>
                     <li>
                       <span>Labour charge</span>
-                      <b>&#8377;{enquiry.quotationData.labourecharge || 0}</b>
+                      <b><M>&#8377;{enquiry.quotationData.labourecharge || 0}</M></b>
                     </li>
                     <li>
                       <span>Incharge</span>
@@ -1191,7 +1280,7 @@ const EnquiryDetails = () => {
                     </li>
                     <li>
                       <span>Grand total</span>
-                      <b>&#8377;{enquiry.quotationData.GrandTotal || 0}</b>
+                      <b><M>&#8377;{enquiry.quotationData.GrandTotal || 0}</M></b>
                     </li>
                   </ul>
                 ) : (
@@ -1400,7 +1489,7 @@ const EnquiryDetails = () => {
               ) : null}
               <li>
                 <span>{daysDiff > 1 ? "Sub Total (per day)" : "Sub Total"}</span>
-                <b>&#8377;{subTotal.toLocaleString("en-IN")}</b>
+                <b><M>&#8377;{subTotal.toLocaleString("en-IN")}</M></b>
               </li>
               {daysDiff > 1 ? (
                 <li>
@@ -1408,7 +1497,7 @@ const EnquiryDetails = () => {
                     Sub Total &times; {daysDiff} days
                   </span>
                   <b>
-                    &#8377;{(subTotal * daysDiff).toLocaleString("en-IN")}
+                    <M>&#8377;{(subTotal * daysDiff).toLocaleString("en-IN")}</M>
                   </b>
                 </li>
               ) : null}
@@ -1424,7 +1513,7 @@ const EnquiryDetails = () => {
                   : "Total Confirmed Amount"}
               </span>
               <b>
-                &#8377;{" "}
+                <M>&#8377;{" "}</M>
                 {Number(
                   enquiry?.status === "sent"
                     ? enquiry?.quotationData?.GrandTotal
@@ -1559,13 +1648,30 @@ const EnquiryDetails = () => {
 
                   <div className="qa-pick__cell">
                     <span className="qa-pick__cap">Price each</span>
-                    <strong>&#8377;{priceOf(pick)}</strong>
+                    <strong><M>&#8377;{priceOf(pick)}</M></strong>
                   </div>
 
                   <div className="qa-pick__cell">
                     <span className="qa-pick__cap">Line total</span>
-                    <strong>&#8377;{lineTotalOf(pick)}</strong>
+                    <strong><M>&#8377;{lineTotalOf(pick)}</M></strong>
                   </div>
+                </div>
+
+                {/* Colour names run long - "Rani Pink, Baby Pink & White" -
+                    so this gets a line of its own. */}
+                <div className="qa-pick__colour">
+                  <label className="qa-pick__cap" htmlFor="enq-pick-colour">
+                    Colour
+                  </label>
+                  <Form.Control
+                    id="enq-pick-colour"
+                    type="text"
+                    size="sm"
+                    maxLength={80}
+                    value={pick.colour || ""}
+                    onChange={(e) => setPickColour(e.target.value)}
+                    placeholder="Which colour for this enquiry? Leave blank if it does not matter"
+                  />
                 </div>
 
                 {/* An enquiry reserves nothing, so asking for more than the
@@ -1618,6 +1724,20 @@ const EnquiryDetails = () => {
                             More than the {stock} in stock
                           </span>
                         ) : null}
+                        <Form.Control
+                          type="text"
+                          size="sm"
+                          maxLength={80}
+                          className="qa-picked__colour"
+                          value={row.colour || ""}
+                          onChange={(e) =>
+                            setRowColour(row.productId, e.target.value)
+                          }
+                          placeholder="Colour (optional)"
+                          aria-label={`Colour for ${
+                            row.product?.ProductName || "product"
+                          }`}
+                        />
                       </span>
 
                       <span className="text-center">{stock}</span>
@@ -1635,9 +1755,9 @@ const EnquiryDetails = () => {
                         />
                       </span>
 
-                      <span className="text-end">&#8377;{priceOf(row)}</span>
+                      <span className="text-end"><M>&#8377;{priceOf(row)}</M></span>
                       <span className="text-end qa-picked__total">
-                        &#8377;{lineTotalOf(row)}
+                        <M>&#8377;{lineTotalOf(row)}</M>
                       </span>
 
                       <span className="text-end">
@@ -1662,7 +1782,7 @@ const EnquiryDetails = () => {
                     {addRows.length === 1 ? "product" : "products"} on the list
                   </span>
                   <span className="qa-picked__sum">
-                    &#8377;{addRowsTotal}
+                    <M>&#8377;{addRowsTotal}</M>
                   </span>
                 </div>
               </div>
@@ -1699,7 +1819,7 @@ const EnquiryDetails = () => {
       >
         <Container className="px-5">
           <Form>
-            <Row className="align-items-end mb-2">
+            <Row className="align-items-end mb-2" style={canSeeMoney() ? undefined : { display: "none" }}>
               <Col md={3}>
                 <Form.Group>
                   <Form.Label>Manpower Cost/Labour Charge</Form.Label>
@@ -1762,7 +1882,7 @@ const EnquiryDetails = () => {
             </Row>
 
             <Row className="align-items-end">
-              <Col md={3}>
+              <Col md={3} style={canSeeMoney() ? undefined : { display: "none" }}>
                 <Form.Group>
                   <Form.Label>
                     Grand Total <span style={{ color: "red" }}>*</span>
@@ -1814,7 +1934,7 @@ const EnquiryDetails = () => {
               ? "Quotation Total:"
               : "Total Confirmed Amount:"}{" "}
             <b>
-              &#8377;{" "}
+              <M>&#8377;{" "}</M>
               {Number(
                 enquiry?.status === "sent"
                   ? enquiry?.quotationData?.GrandTotal

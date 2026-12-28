@@ -15,6 +15,7 @@ import {
   whenOf,
   inr,
 } from "./paymentFields";
+import { M } from "../../money";
 
 /**
  * Right-hand preview for the payment report.
@@ -67,11 +68,11 @@ const PaymentPeek = ({ payment, onClose, onSlip }) => {
         <div className="eqp__money">
           <div>
             <span className="eqp__money-label">Grand Total</span>
-            <span className="eqp__money-value">&#8377;{inr(totalOf(payment))}</span>
+            <span className="eqp__money-value"><M>&#8377;{inr(totalOf(payment))}</M></span>
           </div>
           <div>
             <span className="eqp__money-label">Advance</span>
-            <span className="eqp__money-value">&#8377;{inr(advanceOf(payment))}</span>
+            <span className="eqp__money-value"><M>&#8377;{inr(advanceOf(payment))}</M></span>
           </div>
         </div>
 
@@ -79,7 +80,7 @@ const PaymentPeek = ({ payment, onClose, onSlip }) => {
           <span>
             <FaWallet /> {balance > 0 ? "Balance due" : "Fully settled"}
           </span>
-          <b>&#8377;{inr(balance)}</b>
+          <b><M>&#8377;{inr(balance)}</M></b>
         </div>
 
         {/* ---- Details ---- */}

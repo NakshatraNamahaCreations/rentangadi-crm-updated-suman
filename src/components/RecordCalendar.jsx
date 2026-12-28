@@ -10,6 +10,7 @@ import {
 } from "react-icons/fa";
 import moment from "moment";
 import useIsMobile from "../hooks/useIsMobile";
+import { M } from "../money";
 
 /**
  * Month calendar shared by the quotation and the order calendars.
@@ -61,6 +62,12 @@ const RecordCalendar = ({
   getTitle = (r) => r?.clientName || "Unnamed",
   getRef = () => "",
   getSubtitle = () => "",
+  /* The reference always feeds the search box. This says whether it also
+     leads the row under the client's name. The quotation calendar turns it
+     off so the venue reads on its own, the way the orders list shows one;
+     the enquiry calendar leaves it on. A row with no subtitle shows the
+     reference regardless rather than going blank. */
+  showRefInRow = true,
   getAmount = () => 0,
   /* Optional. Given one, the selected day's date becomes a button and this
      is called with that day and its records - the enquiry and quotation
@@ -420,6 +427,7 @@ const RecordCalendar = ({
     const a = api.current;
     const ref = a.getRef(r);
     const sub = a.getSubtitle(r);
+    const metaRef = showRefInRow || !sub ? ref : "";
     const at = stagesReady ? a.stageOf(r) : null;
     const stage = stageList.find((x) => x.value === at);
     return (
@@ -429,11 +437,11 @@ const RecordCalendar = ({
           <span className="qc-row__main">
             <span className="qc-row__name">{a.getTitle(r)}</span>
             <span className="qc-row__meta">
-              {ref ? "#" + ref : ""}
-              {sub ? (ref ? " · " : "") + sub : ""}
+              {metaRef ? "#" + metaRef : ""}
+              {sub ? (metaRef ? " · " : "") + sub : ""}
             </span>
           </span>
-          <span className="qc-row__amount">&#8377;{inr(a.getAmount(r))}</span>
+          <span className="qc-row__amount"><M>&#8377;{inr(a.getAmount(r))}</M></span>
           {/* A record may carry its own wording; the tone follows its state. */}
           {stagesReady ? (
             <span

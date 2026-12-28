@@ -171,6 +171,7 @@ import Pagination from "../../components/Pagination";
 import axios from "axios";
 import { ApiURL } from "../../api";
 import BusyButton from "../../components/BusyButton";
+import { M } from "../../money";
 
 const EnquiryByDate = () => {
   const navigate = useNavigate();
@@ -339,7 +340,7 @@ const EnquiryByDate = () => {
                       <td>{enq.enquiryTime || enq.time}</td>
                       <td>{enq.clientName || enq.companyName}</td>
                       <td>{enq.executivename || "-"}</td>
-                      <td>{enq.GrandTotal || enq.grandTotal}</td>
+                      <td><M>{enq.GrandTotal || enq.grandTotal}</M></td>
                       <td className="text-center">
                         <Button
                           variant="outline-dark"

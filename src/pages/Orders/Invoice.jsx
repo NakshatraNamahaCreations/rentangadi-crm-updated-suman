@@ -6,6 +6,7 @@ import { useParams, useLocation } from "react-router-dom";
 import { ApiURL, ImageApiURL } from "../../api";
 import html2pdf from "html2pdf.js";
 import BusyButton from "../../components/BusyButton";
+import { M } from "../../money";
 
 // Function to parse date from DD-MM-YYYY format
 const parseDate = (str) => {
@@ -308,9 +309,9 @@ const Invoice = () => {
                 </td>
                 <td className="text-center">998596</td>
                 <td className="text-center">{item.quantity || "-"}</td>
-                <td className="text-center">₹{item.productPrice}</td>
+                <td className="text-center"><M>₹{item.productPrice}</M></td>
                 <td className="text-center">{days}</td>
-                <td>₹{(item.total).toFixed(2)}</td>
+                <td><M>₹{(item.total).toFixed(2)}</M></td>
               </tr>
             );
           })}
@@ -323,58 +324,58 @@ const Invoice = () => {
             <td>
               <b>{discount != 0 ? "Total Amount before discount" : "Total Amount"}</b>
             </td>
-            <td>₹ {subtotal.toFixed(2)}</td>
+            <td><M>₹ {subtotal.toFixed(2)}</M></td>
           </tr>
           {discount != 0 && (
             <tr>
               <td>
                 <b>Discount ({discount}%)</b>
               </td>
-              <td>₹ {discountAmt.toFixed(2)}</td>
+              <td><M>₹ {discountAmt.toFixed(2)}</M></td>
             </tr>
           )}
           {discount !== 0 && <tr>
             <td>
               <b>Total amount after discount</b>
             </td>
-            <td>₹ {totalBeforeCharges.toFixed(2)}</td>
+            <td><M>₹ {totalBeforeCharges.toFixed(2)}</M></td>
           </tr>}
           <tr>
             <td>
               <b>Labour Charges</b>
             </td>
-            <td>₹ {manpower.toFixed(2)}</td>
+            <td><M>₹ {manpower.toFixed(2)}</M></td>
           </tr>
           <tr>
             <td>
               <b>Transport Charges</b>
             </td>
-            <td>₹ {transport.toFixed(2)}</td>
+            <td><M>₹ {transport.toFixed(2)}</M></td>
           </tr>
           <tr>
             <td>
               <b>{"Reupholestry Charges"}</b>
             </td>
-            <td>₹ {refurbishment.toFixed(2)}</td>
+            <td><M>₹ {refurbishment.toFixed(2)}</M></td>
           </tr>
           <tr>
             <td>
               <b>{"Sub-total"}</b>
             </td>
-            <td>₹ {totalAfterCharges.toFixed(2)}</td>
+            <td><M>₹ {totalAfterCharges.toFixed(2)}</M></td>
           </tr>
           <tr>
             <td>
               <b>GST @ {gst}%</b>
             </td>
-            <td>₹ {gstAmt.toFixed(2)}</td>
+            <td><M>₹ {gstAmt.toFixed(2)}</M></td>
           </tr>
           <tr className="bg-primary text-white">
             <td>
               <b>Grand Total</b>
             </td>
             <td>
-              <b>₹ {grandTotal?.toFixed(2)}</b>
+              <b><M>₹ {grandTotal?.toFixed(2)}</M></b>
             </td>
           </tr>
           <tr className="bg-primary text-white">
@@ -382,7 +383,7 @@ const Invoice = () => {
               <b>RoundOff</b>
             </td>
             <td>
-              <b>₹ {roundOff.toFixed(2)}</b>
+              <b><M>₹ {roundOff.toFixed(2)}</M></b>
             </td>
           </tr>
           <tr className="bg-primary text-white">
@@ -390,7 +391,7 @@ const Invoice = () => {
               <b>Net Total</b>
             </td>
             <td>
-              <b>₹ {(grandTotal - roundOff).toFixed(2)}</b>
+              <b><M>₹ {(grandTotal - roundOff).toFixed(2)}</M></b>
             </td>
           </tr>
         </tbody>

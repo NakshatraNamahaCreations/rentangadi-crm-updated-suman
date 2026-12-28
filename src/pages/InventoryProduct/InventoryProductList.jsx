@@ -18,6 +18,7 @@ import { ApiURL } from "../../api";
 import { exportInventoryWithImages } from "../../utils/inventoryExcel";
 import "react-datepicker/dist/react-datepicker.css";
 import BusyButton from "../../components/BusyButton";
+import { M } from "../../money";
 
 /**
  * Inventory availability for a date range.
@@ -552,7 +553,7 @@ const InventoryProduct = () => {
                           </td>
                           <td className="text-end">{num(item.totalStock)}</td>
                           <td className="text-end eq-amount">
-                            &#8377;{inr(item.price)}
+                            <M>&#8377;{inr(item.price)}</M>
                           </td>
                           <td>
                             <span className={`rt-pill ${tone.cls}`}>

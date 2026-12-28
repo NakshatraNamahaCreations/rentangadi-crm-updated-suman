@@ -11557,6 +11557,25 @@ button.qc-day__date.is-clickable:focus-visible {
   font-weight: 700;
 }
 
+/* A full line of its own. Colour is free text and the names run long -
+   "Rani Pink, Baby Pink & White" - so a fifth column in the figures grid
+   above would have cut it off. */
+.qa-pick__colour {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 12px;
+}
+
+/* In the queue the colour sits under the product's name, inside a cell that
+   is already a column, so the six-column grid and the phone rules that
+   count its children are both left alone. */
+.qa-picked__colour {
+  margin-top: 4px;
+  max-width: 280px;
+  font-size: 0.75rem;
+}
+
 .qa-pick__warn {
   margin-top: 9px;
   font-size: 0.75rem;

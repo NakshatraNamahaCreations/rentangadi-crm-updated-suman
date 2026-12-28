@@ -10,6 +10,7 @@ import {
   FaRegClock,
 } from "react-icons/fa";
 import moment from "moment";
+import { M } from "../../money";
 
 /**
  * Right-hand preview for the quotation list.
@@ -87,14 +88,14 @@ const QuotePeek = ({ quote, onClose }) => {
         <div className="eqp__money">
           <div>
             <span className="eqp__money-label">Grand Total</span>
-            <span className="eqp__money-value">&#8377;{inr(total)}</span>
+            <span className="eqp__money-value"><M>&#8377;{inr(total)}</M></span>
           </div>
           <div>
             <span className="eqp__money-label">
               GST{gstPct ? ` (${gstPct}%)` : ""}
             </span>
             <span className="eqp__money-value is-muted">
-              &#8377;{inr(gstAmount)}
+              <M>&#8377;{inr(gstAmount)}</M>
             </span>
           </div>
         </div>
@@ -139,7 +140,7 @@ const QuotePeek = ({ quote, onClose }) => {
                 label="Transport"
                 value={
                   quote?.transportcharge ? (
-                    <>&#8377;{inr(quote.transportcharge)}</>
+                    <><M>&#8377;{inr(quote.transportcharge)}</M></>
                   ) : null
                 }
               />
@@ -147,7 +148,7 @@ const QuotePeek = ({ quote, onClose }) => {
                 label="Labour"
                 value={
                   quote?.labourecharge ? (
-                    <>&#8377;{inr(quote.labourecharge)}</>
+                    <><M>&#8377;{inr(quote.labourecharge)}</M></>
                   ) : null
                 }
               />

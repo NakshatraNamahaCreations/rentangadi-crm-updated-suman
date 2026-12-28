@@ -7,6 +7,7 @@ import Pagination from "../../components/Pagination";
 import axios from "axios";
 import { ApiURL } from "../../api";
 import BusyButton from "../../components/BusyButton";
+import { M } from "../../money";
 
 const QuotationByDate = () => {
   const navigate = useNavigate();
@@ -175,7 +176,7 @@ const QuotationByDate = () => {
                       <td>{quote.clientName}</td>
                       <td>{quote.executivename || "-"}</td>
                       <td>{quote.status === "send" ? "Confirm" : quote.status || "-"}</td>
-                      <td>{quote.GrandTotal}</td>
+                      <td><M>{quote.GrandTotal}</M></td>
                       <td className="text-center">
                         <Button
                           variant="outline-dark"

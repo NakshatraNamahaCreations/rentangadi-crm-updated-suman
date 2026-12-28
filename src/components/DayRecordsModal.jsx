@@ -15,6 +15,7 @@ import {
   computeQuoteTotals,
   fmtMoney,
 } from "../utils/orderTotals";
+import { M, money } from "../money";
 
 /**
  * What a day on a calendar is made of.
@@ -276,7 +277,7 @@ const DayRecordsModal = ({
       label: "Total",
       value: dayTotals?.grandTotalToShow,
       hint: dayTotals
-        ? `incl. GST \u20B9${fmtMoney(dayTotals.gstAmount)}`
+        ? money(`incl. GST \u20B9${fmtMoney(dayTotals.gstAmount)}`)
         : "",
     },
     { label: "Discounts", value: dayTotals?.discountAmount },
@@ -381,7 +382,7 @@ const DayRecordsModal = ({
                             {it.days === 1 ? "day" : "days"}
                           </span>
                           <span className="dom-items__amt">
-                            &#8377;{fmtMoney(it.amount)}
+                            <M>&#8377;{fmtMoney(it.amount)}</M>
                           </span>
                         </li>
                       ))}
@@ -396,14 +397,14 @@ const DayRecordsModal = ({
                       <div key={label} className="dom-sum__row">
                         <dt>{label}</dt>
                         <dd>
-                          {value < 0 ? "- " : ""}&#8377;
-                          {fmtMoney(Math.abs(value))}
+                          {value < 0 ? "- " : ""}<M>&#8377;
+                          {fmtMoney(Math.abs(value))}</M>
                         </dd>
                       </div>
                     ))}
                     <div className="dom-sum__row is-grand">
                       <dt>Grand Total</dt>
-                      <dd>&#8377;{fmtMoney(totals.grandTotalToShow)}</dd>
+                      <dd><M>&#8377;{fmtMoney(totals.grandTotalToShow)}</M></dd>
                     </div>
                   </dl>
                 </div>
@@ -429,8 +430,8 @@ const DayRecordsModal = ({
                       "—"
                     ) : (
                       <>
-                        &#8377;
-                        {fmtMoney(box.value)}
+                        <M>&#8377;
+                        {fmtMoney(box.value)}</M>
                       </>
                     )}
                   </span>
@@ -489,15 +490,15 @@ const DayRecordsModal = ({
                             {parts.map(([label, value]) => (
                               <span className="dom-row__part" key={label}>
                                 <em>{label}</em>
-                                {value < 0 ? "−" : ""}&#8377;
-                                {fmtMoney(Math.abs(value))}
+                                {value < 0 ? "−" : ""}<M>&#8377;
+                                {fmtMoney(Math.abs(value))}</M>
                               </span>
                             ))}
                           </span>
                         ) : null}
                       </span>
                       <span className="dom-row__amt">
-                        &#8377;{fmtMoney(r.GrandTotal ?? r.grandTotal)}
+                        <M>&#8377;{fmtMoney(r.GrandTotal ?? r.grandTotal)}</M>
                       </span>
                       <span className={`eq-pill ${tone.cls}`}>{tone.label}</span>
                       <span className="dom-row__go" aria-hidden="true">

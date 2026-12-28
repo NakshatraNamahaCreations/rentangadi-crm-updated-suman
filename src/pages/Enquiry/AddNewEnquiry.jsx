@@ -12,12 +12,14 @@ import {
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { ApiURL, ImageApiURL } from "../../api";
+import { stockForWindow } from "../../utils/stockForWindow";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import moment from "moment";
 import { toast } from "react-hot-toast";
 import Select from "react-select";
 import BusyButton from "../../components/BusyButton";
+import { M, canSeeMoney } from "../../money";
 
 const deliveryDismantleSlots = [
   "Select Delivery & Dismantle Slots",
@@ -180,6 +182,9 @@ const AddNewEnquiry = () => {
         ...product,
         qty: 1,
         total: product.ProductPrice,
+        /* Which colour this job wants it in. Free text and empty by
+           default: most lines have no colour to state. */
+        colour: "",
         // remarks: "", // ✅ NEW
       },
     ];
@@ -198,16 +203,30 @@ const AddNewEnquiry = () => {
   };
 
 
+  /* What this product can give on the delivery date. Units away for repair
+     count once the job starts on or after the day they are due back, so 20
+     owned with 5 away until the 30th caps at 15 for the 29th and at 20 for
+     the 31st. The backend applies the same rule, so what this screen allows
+     and what the API accepts agree. */
+  const stockOn = (product) => stockForWindow(product, deliveryDate);
+
+  /* Typed as typed; the trim happens once, on the way to the API. */
+  const handleColourChange = (id, value) =>
+    setSelectedProducts((prev) =>
+      prev.map((p) =>
+        p.id === id || p._id === id ? { ...p, colour: value } : p
+      )
+    );
+
   const handleQtyChange = (id, qty) => {
     let val = qty;
     const product = selectedProducts.find((p) => p.id === id || p._id === id);
+    const stock = product ? stockOn(product) : 0;
 
-    if (product && product.ProductStock) {
-      val = Math.min(parseFloat(val), product.ProductStock);
-      if (parseFloat(val) > product.ProductStock) {
-        toast.warning(
-          `Quantity cannot exceed available stock (${product.ProductStock})`
-        );
+    if (product && stock) {
+      val = Math.min(parseFloat(val), stock);
+      if (parseFloat(val) > stock) {
+        toast.warning(`Quantity cannot exceed available stock (${stock})`);
       }
     }
 
@@ -348,6 +367,7 @@ const AddNewEnquiry = () => {
       qty: p.qty,
       price: p.ProductPrice || p.price,
       total: (parseInt(p.qty, 10) || 1) * (p.ProductPrice || p.price),
+      colour: String(p.colour || "").trim(),
       // remarks: p.remarks || "", // ✅ NEW
     }));
 
@@ -449,7 +469,7 @@ const AddNewEnquiry = () => {
                   <b>Slot:</b> {pendingPayload?.enquiryTime || "—"}
                 </div>
                 <div className="mb-2">
-                  <b>Grand Total:</b> ₹{pendingPayload?.GrandTotal || 0}
+                  <b>Grand Total:</b> <M>₹{pendingPayload?.GrandTotal || 0}</M>
                 </div>
 
                 <div className="mt-3" style={{ fontSize: 12, color: "#6c757d" }}>
@@ -775,6 +795,7 @@ const AddNewEnquiry = () => {
                     <thead className="table-light">
                       <tr>
                         <th>Product Name</th>
+                        <th>Colour</th>
                         <th>Stock</th>
                         <th>Quantity</th>
                         <th>Price</th>
@@ -788,7 +809,19 @@ const AddNewEnquiry = () => {
                         selectedProducts.map((p) => (
                           <tr key={p._id}>
                             <td>{p.ProductName}</td>
-                            <td>{p.ProductStock}</td>
+                            <td style={{ minWidth: 150 }}>
+                              <Form.Control
+                                type="text"
+                                maxLength={80}
+                                value={p.colour || ""}
+                                placeholder="Colour (optional)"
+                                onChange={(e) =>
+                                  handleColourChange(p._id, e.target.value)
+                                }
+                                style={{ fontSize: 14, padding: "2px 6px" }}
+                              />
+                            </td>
+                            <td>{stockOn(p)}</td>
                             <td style={{ width: 90 }}>
                               <Form.Control
                                 type="number"
@@ -800,8 +833,8 @@ const AddNewEnquiry = () => {
                                 style={{ fontSize: 14, padding: "2px 6px" }}
                               />
                             </td>
-                            <td>₹{p.ProductPrice}</td>
-                            <td>₹{(parseInt(p.qty, 10) || 1) * p.ProductPrice}</td>
+                            <td><M>₹{p.ProductPrice}</M></td>
+                            <td><M>₹{(parseInt(p.qty, 10) || 1) * p.ProductPrice}</M></td>
                             {/* <td style={{ minWidth: 220 }}>
                               <Form.Control
                                 as="textarea"
@@ -839,7 +872,7 @@ const AddNewEnquiry = () => {
 
             {/* Section 4: Grand Total & Actions */}
             <Row className="align-items-center mb-3">
-              <Col md={4}>
+              <Col md={4} style={canSeeMoney() ? undefined : { display: "none" }}>
                 <div style={{ fontWeight: 500, fontSize: 15 }}>
                   Grand Total <span style={{ color: "red" }}>*</span>
                 </div>

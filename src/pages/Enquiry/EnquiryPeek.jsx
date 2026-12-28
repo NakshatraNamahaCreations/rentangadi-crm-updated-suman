@@ -11,6 +11,7 @@ import {
   FaTag,
 } from "react-icons/fa";
 import moment from "moment";
+import { M, money } from "../../money";
 
 /**
  * Right-hand preview for the enquiry inbox.
@@ -149,7 +150,7 @@ const EnquiryPeek = ({ enquiry, onClose, stageLabel, stageTone }) => {
               label="Enquiry amount"
               value={
                 enquiry?.GrandTotal != null ? (
-                  <>&#8377;{inr(enquiry.GrandTotal)}</>
+                  <><M>&#8377;{inr(enquiry.GrandTotal)}</M></>
                 ) : null
               }
             />
@@ -200,11 +201,11 @@ const EnquiryPeek = ({ enquiry, onClose, stageLabel, stageTone }) => {
                       {p?.name || p?.productName || "Product"}
                     </span>
                     <span className="eqp__item-sub">
-                      {(Number(p?.qty) || 0) + " × ₹" + inr(p?.price)}
+                      {money((Number(p?.qty) || 0) + " × ₹" + inr(p?.price))}
                     </span>
                   </span>
                   <span className="eqp__item-total">
-                    &#8377;{inr((Number(p?.qty) || 0) * (Number(p?.price) || 0))}
+                    <M>&#8377;{inr((Number(p?.qty) || 0) * (Number(p?.price) || 0))}</M>
                   </span>
                 </li>
               ))}

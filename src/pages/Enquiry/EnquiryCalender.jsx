@@ -17,6 +17,7 @@ import * as XLSX from "xlsx";
 import { toast } from "react-hot-toast";
 import { ApiURL } from "../../api";
 import RecordCalendar from "../../components/RecordCalendar";
+import { venueOf } from "../../utils/venue";
 import {
   STAGES,
   STAGE_LABEL,
@@ -25,6 +26,7 @@ import {
   rowsCarryStage,
   loadStageSources,
 } from "../../utils/enquiryStage";
+import { money } from "../../money";
 
 /* The same four stages the enquiry list shows, in the calendar's own two
    palettes: `tone` names the dot and the day badge, where green is called
@@ -173,7 +175,7 @@ const EnquiryCalender = () => {
         "Event Date": e?.enquiryDate || "",
         "Time Slot": e?.enquiryTime || "",
         Executive: e?.executivename || "",
-        "Grand Total": amountOf(e),
+        "Grand Total": money(amountOf(e)),
         Status: STAGE_LABEL[stageOf(e)] || STAGE_LABEL.pending,
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
@@ -290,7 +292,12 @@ const EnquiryCalender = () => {
         getDates={datesOf}
         getTitle={(e) => e.clientName || "Unnamed client"}
         getRef={(e) => e.enquiryId || ""}
-        getSubtitle={(e) => e.enquiryTime || ""}
+        getSubtitle={venueOf}
+        /* The enquiry number stays searchable, it just does not take the
+           line the venue is wanted on - the same as the quotation and
+           orders calendars. The three enquiries with no venue stored fall
+           back to showing the number rather than an empty line. */
+        showRefInRow={false}
         getAmount={amountOf}
         stages={CALENDAR_STAGES}
         stageOf={stageOf}

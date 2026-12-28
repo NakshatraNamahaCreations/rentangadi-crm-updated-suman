@@ -13,12 +13,14 @@ import {
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 import { ApiURL, ImageApiURL } from "../../api";
+import { stockForWindow } from "../../utils/stockForWindow";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import moment from "moment";
 import { toast } from "react-hot-toast";
 import Select from "react-select";
 import BusyButton from "../../components/BusyButton";
+import { M, canSeeMoney } from "../../money";
 
 const deliveryDismantleSlots = [
   "Select Delivery & Dismantle Slots",
@@ -199,6 +201,7 @@ const EditEnquiry = () => {
           total: p.total,
 
           ProductIcon: p.ProductIcon,
+          colour: p.colour || "",
           // remarks: p.remarks || "", // ✅ NEW
         }));
 
@@ -284,6 +287,7 @@ const EditEnquiry = () => {
           _id: product._id || product.id, // normalize _id regardless of API field name
           qty: 1,
           total: product.ProductPrice || product.price || 0,
+          colour: "",
         },
       ]);
       setFilteredProducts((prevProducts) =>
@@ -295,6 +299,14 @@ const EditEnquiry = () => {
     }
   };
 
+  /* Typed as typed; the trim happens once, on the way to the API. */
+  const handleColourChange = (id, value) =>
+    setSelectedProducts((prev) =>
+      prev.map((p) =>
+        String(p._id || p.id) === String(id) ? { ...p, colour: value } : p
+      )
+    );
+
   const handleRemoveProduct = (id) => {
     try {
       setSelectedProducts((prev) =>
@@ -305,6 +317,24 @@ const EditEnquiry = () => {
     }
   };
 
+  /* What this product can give on the delivery date - see
+     utils/stockForWindow. A row loaded from the enquiry carries only the
+     stock figure saved with it, so the repair fields are read from the
+     catalogue the product picker already holds. */
+  const stockOn = (product) => {
+    const master = allProducts.find(
+      (m) => String(m._id) === String(product?._id || product?.id)
+    );
+    return stockForWindow(
+      {
+        ...product,
+        repairCount: master?.repairCount,
+        repairReadyDate: master?.repairReadyDate,
+      },
+      deliveryDate
+    );
+  };
+
   const handleQtyChange = (id, qty) => {
     try {
       let val = qty;
@@ -312,7 +342,7 @@ const EditEnquiry = () => {
         (p) => String(p.id || p._id) === String(id)
       );
 
-      const stock = parseFloat(product?.ProductStock || 0);
+      const stock = parseFloat(product ? stockOn(product) : 0);
       const num = parseFloat(val || 0);
 
       if (product && stock > 0 && num > stock) {
@@ -409,6 +439,7 @@ const EditEnquiry = () => {
           qty,
           price,
           total: qty * price,
+          colour: String(p.colour || "").trim(),
           // remarks: (p.remarks || "").trim(), // ✅ NEW
         };
       });
@@ -797,6 +828,7 @@ const EditEnquiry = () => {
                       <tr>
                         <th>Image</th>
                         <th>Product Name</th>
+                        <th>Colour</th>
                         <th>Stock</th>
                         <th>Quantity</th>
                         <th>Price</th>
@@ -822,7 +854,19 @@ const EditEnquiry = () => {
                               )}
                             </td>
                             <td>{getProductNameById(p._id || p.id, p.ProductName || p.name)}</td>
-                            <td>{p.ProductStock}</td>
+                            <td style={{ minWidth: 150 }}>
+                              <Form.Control
+                                type="text"
+                                maxLength={80}
+                                value={p.colour || ""}
+                                placeholder="Colour (optional)"
+                                onChange={(e) =>
+                                  handleColourChange(p._id || p.id, e.target.value)
+                                }
+                                style={{ fontSize: 14, padding: "2px 6px" }}
+                              />
+                            </td>
+                            <td>{stockOn(p)}</td>
 
                             <td style={{ width: 90 }}>
                               <Form.Control
@@ -834,10 +878,10 @@ const EditEnquiry = () => {
                               />
                             </td>
 
-                            <td>₹{p.ProductPrice || p.price}</td>
+                            <td><M>₹{p.ProductPrice || p.price}</M></td>
 
                             <td>
-                              ₹{(parseInt(p.qty, 10) || 1) * (p.ProductPrice || p.price || 0)}
+                              <M>₹{(parseInt(p.qty, 10) || 1) * (p.ProductPrice || p.price || 0)}</M>
                             </td>
 
                             <td>
@@ -854,7 +898,7 @@ const EditEnquiry = () => {
                         ))
                       ) : (
                         <tr>
-                          <td colSpan={7} className="text-center text-muted">
+                          <td colSpan={8} className="text-center text-muted">
                             No products selected.
                           </td>
                         </tr>
@@ -867,7 +911,7 @@ const EditEnquiry = () => {
 
             {/* Section 4 */}
             <Row className="align-items-center mb-3">
-              <Col md={4}>
+              <Col md={4} style={canSeeMoney() ? undefined : { display: "none" }}>
                 <div style={{ fontWeight: 500, fontSize: 15 }}>
                   Grand Total <span style={{ color: "red" }}>*</span>
                 </div>

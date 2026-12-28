@@ -29,6 +29,7 @@ import {
   distinctValues,
 } from "./productFields";
 import BusyButton from "../../components/BusyButton";
+import { M, canSeeMoney } from "../../money";
 
 const ProductManagement = () => {
   const [allProducts, setAllProducts] = useState([]);
@@ -193,7 +194,7 @@ const ProductManagement = () => {
         Category: p?.ProductCategory || "",
         "Sub Category": p?.ProductSubcategory || "",
         Stock: stockOf(p),
-        "Price (₹)": priceOf(p),
+        "Price (₹)": canSeeMoney() ? priceOf(p) : "",
         Seater: p?.seater || "",
         Material: p?.Material || "",
         Status: stockTone(p).label,
@@ -439,7 +440,7 @@ const ProductManagement = () => {
 
                         <td className="text-end eq-amount">{stockOf(p)}</td>
                         <td className="text-end eq-amount">
-                          &#8377;{inr(priceOf(p))}
+                          <M>&#8377;{inr(priceOf(p))}</M>
                         </td>
                         <td>{p.seater || "N/A"}</td>
                         <td>{p.Material || "N/A"}</td>

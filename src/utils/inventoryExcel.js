@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
+import { canSeeMoney, MONEY_HIDDEN } from "../money";
 
 /**
  * The inventory availability sheet, with a picture of each product in it.
@@ -113,7 +114,7 @@ export async function exportInventoryWithImages({
       blocked: Number(row.reservedStock) || 0,
       underQuotations: Number(row.pendingQuotationQty) || 0,
       totalStock: Number(row.totalStock) || 0,
-      price: Number(row.price) || 0,
+      price: canSeeMoney() ? Number(row.price) || 0 : MONEY_HIDDEN,
       status: row.statusLabel || "",
     });
 
@@ -135,7 +136,7 @@ export async function exportInventoryWithImages({
     });
   });
 
-  sheet.getColumn("price").numFmt = "#,##0";
+  if (canSeeMoney()) sheet.getColumn("price").numFmt = "#,##0";
 
   const out = await workbook.xlsx.writeBuffer();
   saveAs(

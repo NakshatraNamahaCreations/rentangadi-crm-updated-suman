@@ -32,6 +32,7 @@ import {
 } from "./clientFields";
 import { ApiURL } from "../../api";
 import BusyButton from "../../components/BusyButton";
+import { M, money } from "../../money";
 
 /**
  * Client directory.
@@ -301,7 +302,7 @@ const Client = () => {
       key: "high",
       label: "High Value Accounts",
       value: stats.highValue,
-      hint: `₹${compactInr(HIGH_VALUE_AT)}+ business`,
+      hint: money(`₹${compactInr(HIGH_VALUE_AT)}+ business`),
       icon: FaCrown,
       tone: "amber",
     },
@@ -453,7 +454,7 @@ const Client = () => {
           .join(", "),
         Enquiries: c.enquiryCount,
         Orders: c.orderCount,
-        "Total Business": c.business,
+        "Total Business": money(c.business),
         "Last Interaction": c.lastActivity
           ? c.lastActivity.format("DD-MM-YYYY")
           : "",
@@ -735,7 +736,7 @@ const Client = () => {
                         </td>
 
                         <td className="text-end eq-amount">
-                          &#8377;{inr(c.business)}
+                          <M>&#8377;{inr(c.business)}</M>
                         </td>
 
                         <td>
