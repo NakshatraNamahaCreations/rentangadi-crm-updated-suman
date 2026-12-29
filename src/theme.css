@@ -6128,11 +6128,48 @@ th.eq-date-col {
   color: var(--db-ink, #0F172A);
 }
 
+/* Why the buttons on this page are greyed for a warehouse login. Sits
+   beside the Products heading rather than as a tooltip on each control. */
+.od-readonly-note {
+  margin-left: 10px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--db-muted, #64748B);
+  background: #F1F5F9;
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+  .od-readonly-note {
+    margin-left: 0;
+    white-space: normal;
+  }
+}
+
 .qd-head__meta {
   margin: 4px 0 0;
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--db-muted, #64748B);
+}
+
+/* The venue on the header line. Capped and clipped: the field holds
+   anything from "test" to a three-line address with a maps link. */
+.qd-head__venue {
+  display: inline-block;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+@media (max-width: 575.98px) {
+  .qd-head__venue {
+    max-width: 190px;
+  }
 }
 
 .qd-head__actions {

@@ -16,7 +16,6 @@ import { ApiURL, ImageApiURL } from "../../api";
 import Select from "react-select";
 import PendingQuotationsModal from "../../components/PendingQuotationsModal";
 import BlockedOrdersModal from "../../components/BlockedOrdersModal";
-import moment from "moment";
 import {
   FaEdit,
   FaTrashAlt,
@@ -96,6 +95,16 @@ const QuotationDetails = () => {
   const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [paymentLoading, setPaymentLoading] = useState(false);
+
+  /* Flipped the moment the order comes back, so the button dies on the
+     click that worked rather than waiting for the quotation to be re-read.
+     The re-read is a second round trip and can fail; the button must not
+     stay live behind an order that already exists. */
+  const [orderCreated, setOrderCreated] = useState(false);
+  /* A ref, not state: two clicks in one tick both read the old state and
+     both fire. quoteId is unique on orders, so the second would die on a
+     duplicate-key error after burning an invoice sequence number. */
+  const generatingOrderRef = React.useRef(false);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [paymentData, setPaymentData] = useState({
     status: "Online",
@@ -641,6 +650,12 @@ const QuotationDetails = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quotation?._id]);
 
+  /* This quotation already has an order behind it. "send" is how the
+     backend marks a quotation it has converted - it does NOT mean the
+     quote was emailed - and orderCreated covers the moment between that
+     save and the re-read. */
+  const hasOrder = quotation?.status === "send" || orderCreated;
+
   const openContactModal = () => {
     setPocName(quotation?.inchargeName || "");
     setPocPhone(quotation?.inchargePhone || "");
@@ -655,6 +670,19 @@ const QuotationDetails = () => {
   const handleGenerateOrder = async () => {
     // toast.success('order generated')
     // return
+
+    /* One order per quotation, enforced here as well as by the unique
+       index on the server - see generatingOrderRef above. Guarding the
+       handler rather than each button covers the payment modal and the
+       Skip button too. */
+    if (
+      generatingOrderRef.current ||
+      orderCreated ||
+      quotation?.status === "send"
+    ) {
+      return;
+    }
+    generatingOrderRef.current = true;
 
     setPaymentLoading(true)
 
@@ -771,6 +799,9 @@ const QuotationDetails = () => {
 
       // Check if the response is successful
       if (response.status === 201) {
+        /* Before the re-read, not after: this is what kills the button,
+           and it must not depend on the refresh succeeding. */
+        setOrderCreated(true);
         toast.success("Order created successfully");
         /* Pull this quotation and its order state again rather than reloading
            the browser: the screen has to show that an order now exists. */
@@ -790,6 +821,7 @@ const QuotationDetails = () => {
     } finally {
       handleCloseGenerateModal();
       setPaymentLoading(false)
+      generatingOrderRef.current = false;
     }
   };
 
@@ -2102,13 +2134,31 @@ const QuotationDetails = () => {
             <h1 className="qd-head__title">Quotation Details</h1>
             <span className={`eq-pill ${stage.pill}`}>{stage.label}</span>
           </div>
-          <p className="qd-head__meta">
-            {quotation?.quoteId ? `#${quotation.quoteId}` : "Quotation"}
-            {quotation?.createdAt
-              ? "  \u00B7  Created on " +
-                moment(quotation.createdAt).format("DD MMM YYYY, hh:mm A")
-              : ""}
-          </p>
+          {/* The venue, in place of the quote number and the created
+              date that used to sit here. `address` is the field that
+              becomes the order's "Venue address"; `placeaddress` carries
+              the Venue label in the old commented-out row below but has
+              never been written - it is empty on every quotation in the
+              database. */}
+          {quotation?.address ? (
+            <p className="qd-head__meta">
+              <FaMapMarkerAlt
+                style={{ marginRight: 5, verticalAlign: "-1px" }}
+                aria-hidden="true"
+              />
+              {/* One line with an ellipsis, and the whole thing on hover.
+                  Addresses in this database run to 197 characters and
+                  carry newlines - 151 of them are over 80 - so printed
+                  raw this turned the header into a paragraph and pushed
+                  the action buttons onto their own row. */}
+              <span
+                className="qd-head__venue"
+                title={String(quotation.address).replace(/\s+/g, " ").trim()}
+              >
+                {String(quotation.address).replace(/\s+/g, " ").trim()}
+              </span>
+            </p>
+          ) : null}
         </div>
 
         <div className="qd-head__actions">
@@ -3101,13 +3151,16 @@ const QuotationDetails = () => {
               fontWeight: "500",
               transition: "transform 0.2s",
             }}
-            disabled={quotation.status === "cancelled"}
+            /* Disabled once the order exists. Left visible rather than
+               hidden: the bar is where people look for this button, and
+               the label is what tells them the order was raised. */
+            disabled={quotation.status === "cancelled" || hasOrder}
             onMouseOver={(e) => (e.target.style.transform = "scale(1.05)")}
             onMouseOut={(e) => (e.target.style.transform = "scale(1)")}
             // onClick={handleShowGenerateModal}
             onClick={openContactModal}
           >
-            Generate Order
+            {hasOrder ? "Order Generated" : "Generate Order"}
           </BusyButton>
 
           <Button

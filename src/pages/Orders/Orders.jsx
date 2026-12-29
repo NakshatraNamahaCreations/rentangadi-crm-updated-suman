@@ -25,7 +25,7 @@ import DatePicker from "react-datepicker";
 import RecordCalendar from "../../components/RecordCalendar";
 import DayRecordsModal from "../../components/DayRecordsModal";
 import "react-datepicker/dist/react-datepicker.css";
-import { money, M } from "../../money";
+import { money, M, currentRole } from "../../money";
 
 const PAGE_SIZE = 10;
 
@@ -289,10 +289,18 @@ const Orders = () => {
     fetchOrders();
   }, []);
 
+  /* A warehouse login sees confirmed orders and nothing else: an order
+     that is not confirmed is not a job yet, and a cancelled one is a job
+     that is off. The API enforces this - see middleware/warehouseOrders.js
+     - and the same test is applied here so the table, the calendar, the
+     counts and the export all agree with it rather than relying on what
+     the server happened to send. */
+  const warehouseOnly = currentRole() === "warehouse";
+
   // ✅ Filtered Orders (works for BOTH views)
   const filteredOrders = useMemo(() => {
     try {
-      let data = [...orders];
+      let data = warehouseOnly ? orders.filter(isConfirmed) : [...orders];
       const query = (searchQuery || "").toLowerCase().trim();
 
       if (query) {
@@ -337,7 +345,7 @@ const Orders = () => {
     } catch (e) {
       return [];
     }
-  }, [orders, searchQuery, statusFilter, fromDate, toDate]);
+  }, [orders, searchQuery, statusFilter, fromDate, toDate, warehouseOnly]);
 
   // ✅ Pagination
   const totalPages = Math.ceil(filteredOrders.length / PAGE_SIZE) || 1;
@@ -609,7 +617,9 @@ const Orders = () => {
           </p>
         </div>
         <div className="qc-head__actions">
-          {selectedOrders.length > 0 ? (
+          {/* A warehouse login reads this list and deletes nothing from it.
+              The API refuses either way - middleware/warehouseWrite.js. */}
+          {!warehouseOnly && selectedOrders.length > 0 ? (
             <BusyButton
               variant="outline-danger"
               className="eq-ghost"
@@ -688,7 +698,11 @@ const Orders = () => {
               >
                 <option value="all">All Statuses</option>
                 <option value="confirmed">Confirmed</option>
-                <option value="cancelled">Cancelled</option>
+                {/* Nothing but confirmed orders reaches a warehouse login,
+                    so the option would only ever empty the table. */}
+                {warehouseOnly ? null : (
+                  <option value="cancelled">Cancelled</option>
+                )}
               </Form.Select>
             </div>
           </div>
@@ -818,17 +832,22 @@ const Orders = () => {
             <Table striped bordered hover className="mb-0" style={{ fontSize: "0.85rem" }}>
               <thead style={{ backgroundColor: "#f8f9fa" }}>
                 <tr>
-                  <th style={{ width: 42 }}>
-                    <input
-                      type="checkbox"
-                      checked={
-                        paginatedOrders.length > 0 &&
-                        selectedOrders.length === paginatedOrders.length
-                      }
-                      onChange={handleSelectAll}
-                      aria-label="Select all on this page"
-                    />
-                  </th>
+                  {/* The ticks are here to pick rows to delete, and a
+                      warehouse login cannot delete, so the column goes
+                      with the button rather than sitting there inert. */}
+                  {warehouseOnly ? null : (
+                    <th style={{ width: 42 }}>
+                      <input
+                        type="checkbox"
+                        checked={
+                          paginatedOrders.length > 0 &&
+                          selectedOrders.length === paginatedOrders.length
+                        }
+                        onChange={handleSelectAll}
+                        aria-label="Select all on this page"
+                      />
+                    </th>
+                  )}
                   <th style={{ width: "10%" }}>Booking Date</th>
                   <th style={{ width: "15%" }}>Company Name</th>
                   <th style={{ width: "15%" }}>Executive Name</th>
@@ -848,14 +867,16 @@ const Orders = () => {
                     order.slots?.length > 0 ? order.slots[0].quoteDate : "";
                   return (
                     <tr key={order.id} style={{ verticalAlign: "middle" }}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={selectedOrders.includes(rowId(order))}
-                          onChange={() => handleSelectRow(rowId(order))}
-                          aria-label={"Select order " + (order.id || "")}
-                        />
-                      </td>
+                      {warehouseOnly ? null : (
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={selectedOrders.includes(rowId(order))}
+                            onChange={() => handleSelectRow(rowId(order))}
+                            aria-label={"Select order " + (order.id || "")}
+                          />
+                        </td>
+                      )}
                       <td>{moment(order.bookingDate).format("DD-MM-YYYY")}</td>
                       <td>{order.companyName}</td>
                       <td>{order.executiveName}</td>
@@ -886,15 +907,17 @@ const Orders = () => {
                         </Button>
                         {/* Deleting asks for the admin password; the server
                             is what enforces it. */}
-                        <Button
-                          variant="outline-danger"
-                          size="sm"
-                          className="ms-2"
-                          onClick={() => askToDelete([order.id || order._id])}
-                          title="Delete order"
-                        >
-                          <FaTrashAlt />
-                        </Button>
+                        {warehouseOnly ? null : (
+                          <Button
+                            variant="outline-danger"
+                            size="sm"
+                            className="ms-2"
+                            onClick={() => askToDelete([order.id || order._id])}
+                            title="Delete order"
+                          >
+                            <FaTrashAlt />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   );

@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { Button, Card, Container, Form, Spinner } from "react-bootstrap";
 import {
   FaTrashAlt,
@@ -138,24 +138,68 @@ const EnquiryList = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
 
-  /* The enquiries themselves, which is what the table is made of. */
-  useEffect(() => {
-    const fetchEnquiries = async () => {
-      setLoading(true);
-      try {
-        const res = await axios.get(`${ApiURL}/Enquiry/getallEnquiry`);
-        if (res?.status === 200) {
-          const d = res.data;
-          setEnquiries(Array.isArray(d) ? d : d?.data || []);
-        }
-      } catch (error) {
-        console.error("Error fetching enquiries:", error);
-      } finally {
-        setLoading(false);
+  /* The enquiries themselves, which is what the table is made of.
+     `silent` leaves the spinner alone: a refresh that happens because the
+     tab came back into view must not blank a table somebody is reading. */
+  const lastFetchRef = useRef(0);
+  const fetchEnquiries = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    lastFetchRef.current = Date.now();
+    try {
+      const res = await axios.get(`${ApiURL}/Enquiry/getallEnquiry`);
+      if (res?.status === 200) {
+        const d = res.data;
+        setEnquiries(Array.isArray(d) ? d : d?.data || []);
       }
-    };
-    fetchEnquiries();
+    } catch (error) {
+      console.error("Error fetching enquiries:", error);
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchEnquiries();
+  }, [fetchEnquiries]);
+
+  /**
+   * Keep an open list current.
+   *
+   * An enquiry raised on the website lands in the database without this
+   * screen hearing about it, and the table was built once on mount - so a
+   * panel left open on the list kept showing the rows it started with until
+   * somebody reloaded the page. Two triggers, both cheap because the list
+   * endpoint is served from the API's memory:
+   *
+   *   - the tab coming back into view, which is exactly what happens when
+   *     someone switches from the website to the panel to look for the
+   *     enquiry they just raised;
+   *   - a slow interval behind that, for a screen left on display.
+   *
+   * Nothing runs while the tab is hidden, so a panel left open overnight is
+   * not asking for two thousand rows every other minute, and the throttle
+   * stops a flurry of focus events becoming a flurry of requests.
+   */
+  useEffect(() => {
+    const MIN_GAP_MS = 10 * 1000;
+    const POLL_MS = 120 * 1000;
+
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastFetchRef.current < MIN_GAP_MS) return;
+      fetchEnquiries(true);
+    };
+
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = setInterval(refresh, POLL_MS);
+
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      clearInterval(timer);
+    };
+  }, [fetchEnquiries]);
 
   /* The rows carry their own stage when the API is new enough to send it. */
   const carriesStage = useMemo(() => rowsCarryStage(enquiries), [enquiries]);

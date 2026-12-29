@@ -43,6 +43,7 @@ import DatePicker from "react-datepicker";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import BusyButton from "../../components/BusyButton";
+import { canEditRecords, READ_ONLY_HINT } from "../../access";
 import AddressEdit from "../../components/AddressEdit";
 import { M, money } from "../../money";
 
@@ -255,6 +256,36 @@ const OrderDetails = () => {
       throw err;
     }
   };
+
+  /**
+   * The incharge - the person the point of contact belongs to.
+   *
+   * Same endpoint as the number: it writes only the keys it is sent, so
+   * saving a name here cannot blank the phone that sits beside it. Kept
+   * as a separate pencil because the two are edited at different times -
+   * the number is set when the order is raised, the name often later.
+   */
+  const handleSaveInchargeName = async (inchargeName) => {
+    try {
+      const res = await axios.put(`${ApiURL}/order/updateContact`, {
+        orderId: order?._id,
+        inchargeName,
+      });
+      const saved = res?.data?.updatedOrder?.inchargeName ?? inchargeName;
+      setOrder((prev) => (prev ? { ...prev, inchargeName: saved } : prev));
+      toast.success(saved ? "Incharge name updated" : "Incharge name cleared");
+    } catch (err) {
+      console.error("handleSaveInchargeName error:", err);
+      toast.error(
+        err?.response?.data?.message || "Failed to update incharge name"
+      );
+      throw err;
+    }
+  };
+
+  /* The order could not be fetched: gone, or not one this account may
+     open. Told apart from "still loading" so the screen can say so. */
+  const [orderMissing, setOrderMissing] = useState(false);
 
   const [inventoryRows, setInventoryRows] = useState([]);
   /* The dates the inventory figures were fetched for, shown in the
@@ -570,11 +601,17 @@ const OrderDetails = () => {
       console.log("fetchorder details: ", res.data.order);
       console.log("fetchorder details products only: ", res.data.order.slots[0].products);
       if (res.status === 200) {
+        setOrderMissing(false);
         setOrder(res.data.order); // <-- Make sure your backend returns the order details
         setAdditionalTransportation(res.data.order?.additionalTransportation || 0);
       }
     } catch (error) {
       console.error("Error fetching order details:", error);
+      /* The record is not there, or this account may not have it - a
+         warehouse login is answered 404 for an order that is not
+         confirmed. Either way `order` stays null, and without this the
+         screen sat on "Loading..." for ever. */
+      if (error?.response?.status === 404) setOrderMissing(true);
     }
   };
 
@@ -974,9 +1011,15 @@ const OrderDetails = () => {
     .map((p) => String(p.productId))
     .filter((id) => selectedProducts.includes(id));
 
-  /* Same gate as the per-row buttons: a cancelled order is not edited here. */
+  /* A warehouse login reads this page and changes nothing on it. The API
+     refuses the write either way - see middleware/warehouseWrite.js - so
+     this only keeps the buttons honest about it. */
+  const readOnly = !canEditRecords();
+
+  /* Same gate as the per-row buttons: a cancelled order is not edited here,
+     and neither is any order by an account that may only read. */
   const productsLocked =
-    bulkDeleting || (order && order.orderStatus === "cancelled");
+    bulkDeleting || readOnly || (order && order.orderStatus === "cancelled");
   /**
    * Adds every product picked.
    *
@@ -1833,6 +1876,20 @@ const OrderDetails = () => {
   }
 
   if (!order) {
+    if (orderMissing) {
+      return (
+        <div className="p-4">
+          <h5 className="mb-2">Order not found</h5>
+          <p className="text-muted mb-3">
+            This order is not available. It may have been removed, or your
+            account may not have access to it.
+          </p>
+          <Button variant="outline-dark" size="sm" onClick={() => navigate("/orders")}>
+            Back to Orders
+          </Button>
+        </div>
+      );
+    }
     return <div>Loading...</div>;
   }
 
@@ -2007,7 +2064,9 @@ const OrderDetails = () => {
                     <AddressEdit
                       value={order.Address || ""}
                       onSave={handleSaveAddress}
-                      disabled={pdfMode || order?.orderStatus === "cancelled"}
+                      disabled={
+                        pdfMode || readOnly || order?.orderStatus === "cancelled"
+                      }
                     />
                   </span>
                 </div>
@@ -2021,11 +2080,34 @@ const OrderDetails = () => {
                     <AddressEdit
                       value={order.inchargePhone || ""}
                       onSave={handleSaveContact}
-                      disabled={pdfMode || order?.orderStatus === "cancelled"}
+                      disabled={
+                        pdfMode || readOnly || order?.orderStatus === "cancelled"
+                      }
                       placeholder="Not set"
                       label="point of contact"
                       inputPlaceholder="Phone number"
                       maxLength={60}
+                      allowEmpty
+                    />
+                  </span>
+                </div>
+                {/* Who that number belongs to. The order sheet has
+                    printed an "Incharge Name" all along, so this is the
+                    field that fills it rather than a new idea. Shown to
+                    every role for the same reason as the number. */}
+                <div className="mb-1" style={{ display: "flex", gap: "10px" }}>
+                  <span style={labelStyle}>Incharge Name:</span>
+                  <span style={valueStyle}>
+                    <AddressEdit
+                      value={order.inchargeName || ""}
+                      onSave={handleSaveInchargeName}
+                      disabled={
+                        pdfMode || readOnly || order?.orderStatus === "cancelled"
+                      }
+                      placeholder="Not set"
+                      label="incharge name"
+                      inputPlaceholder="Name of the person to contact"
+                      maxLength={120}
                       allowEmpty
                     />
                   </span>
@@ -2281,12 +2363,18 @@ const OrderDetails = () => {
               <span className="od-sec__title">
                 <FaBoxOpen /> Products
               </span>
+              {/* One line instead of a tooltip on every greyed control, so
+                  it is clear the buttons are off by policy and not broken. */}
+              {readOnly && !pdfMode ? (
+                <span className="od-readonly-note">{READ_ONLY_HINT}</span>
+              ) : null}
               {!pdfMode && (
                 <div>
                   <Button
                     className="eq-primary"
                     onClick={handleShowAdd}
-                    disabled={order && order.orderStatus === "cancelled"}
+                    disabled={productsLocked}
+                    title={readOnly ? READ_ONLY_HINT : undefined}
                   >
                     <FaPlus />{" "}
                     {addProductLoading ? "Adding Product..." : "Add Product"}
@@ -2511,7 +2599,7 @@ const OrderDetails = () => {
                                   minDate={parseDate(order.slots[0].quoteDate)} // Ensure date is within range
                                   maxDate={parseDate(order.slots[0].endDate)} // Ensure date is within range
                                   disabled={
-                                    order && order.orderStatus === "cancelled"
+                                    productsLocked
                                   }
                                 />
                                 {console.log("end date: ", productDates[prod.productId])}
@@ -2535,7 +2623,7 @@ const OrderDetails = () => {
                                   minDate={parseDate(order.slots[0].quoteDate)}
                                   maxDate={parseDate(order.slots[0].endDate)}
                                   disabled={
-                                    order && order.orderStatus === "cancelled"
+                                    productsLocked
                                   }
                                 />
                               </div>
@@ -2554,7 +2642,7 @@ const OrderDetails = () => {
                                   )
                                 }
                                 disabled={
-                                  order && order.orderStatus === "cancelled"
+                                  productsLocked
                                 }
                               >
                                 {deliveryDismantleSlots.map((s) => (
@@ -2742,7 +2830,7 @@ const OrderDetails = () => {
                                     handleEdit(idx, prod.quantity, prod.productPrice, prod.colour)
                                   }
                                   disabled={
-                                    order && order.orderStatus === "cancelled"
+                                    productsLocked
                                   }
                                 >
                                   <FaEdit />
@@ -2757,7 +2845,7 @@ const OrderDetails = () => {
                                   }}
                                   onClick={() => handleDelete(idx)}
                                   disabled={
-                                    order && order.orderStatus === "cancelled"
+                                    productsLocked
                                   }
                                 >
                                   <FaTrashAlt />
@@ -2834,7 +2922,8 @@ const OrderDetails = () => {
                   size="sm"
                   className="ml-auto od-cancel"
                   onClick={handleCancelOrder}
-                  disabled={order && order.orderStatus === "cancelled"}
+                  disabled={readOnly || (order && order.orderStatus === "cancelled")}
+                  title={readOnly ? READ_ONLY_HINT : undefined}
                 >
                   <FaBan /> Cancel Order
                 </BusyButton>

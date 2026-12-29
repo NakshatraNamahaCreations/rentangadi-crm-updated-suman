@@ -103,6 +103,16 @@ const EnquiryDetails = () => {
   const [loading, setLoading] = useState(false);
   const [addLoading, setAddLoading] = useState(false);
 
+  /* Flipped the moment a quotation comes back, so the button goes dead on
+     the click that worked instead of waiting for the enquiry to be re-read.
+     fetchEnquiry is a second round trip, and if it fails the button must
+     not stay live behind a quotation that already exists. */
+  const [quoteCreated, setQuoteCreated] = useState(false);
+  /* A ref, not state: two clicks in the same tick both read the old
+     `loading` and both fire. The backend rejects the second with a 409,
+     but the user still sees an alert for a click that never counted. */
+  const creatingQuoteRef = useRef(false);
+
   const [inchargeName, setInchargeName] = useState("");
   const [inchargePhone, setInchargePhone] = useState("");
 
@@ -304,6 +314,11 @@ const EnquiryDetails = () => {
       confirmed[p.productId] ? sum + p.qty * p.price * daysDiff : sum,
     0
   );
+
+  /* This enquiry already has a quotation behind it. "sent" is how the
+     backend marks an enquiry it has converted; quoteCreated covers the
+     moment between that save and the re-read. */
+  const hasQuotation = enquiry?.status === "sent" || quoteCreated;
 
   const discountAmt = totalAmount * (Number(discount || 0) / 100);
   const totalBeforeCharges = totalAmount - discountAmt;
@@ -670,6 +685,12 @@ const EnquiryDetails = () => {
   };
 
   const handleCreateQuote = async () => {
+    /* One quotation per enquiry, enforced here as well as by the unique
+       index on the server - see creatingQuoteRef above. */
+    if (creatingQuoteRef.current || quoteCreated || enquiry?.status === "sent") {
+      return;
+    }
+    creatingQuoteRef.current = true;
     try {
       if (!enquiry) {
         alert("Enquiry data not loaded");
@@ -727,6 +748,9 @@ const EnquiryDetails = () => {
 
       const response = await axios(config);
       if (response.status === 200) {
+        /* Before the re-read, not after: this is what disables the
+           button, and it must not depend on fetchEnquiry succeeding. */
+        setQuoteCreated(true);
         toast.success("Quotation Created Successfully");
         /* Re-read this enquiry instead of reloading the browser. It now has a
            quotation behind it, so its stage and its Under Quotation table both
@@ -743,6 +767,7 @@ const EnquiryDetails = () => {
       }
     } finally {
       setLoading(false);
+      creatingQuoteRef.current = false;
     }
   };
 
@@ -1943,15 +1968,26 @@ const EnquiryDetails = () => {
             </b>
           </span>
 
-          {enquiry?.status === "not send" && (
-            <Button
-              className="eq-primary"
-              disabled={totalAmount === 0 || isAnyProductInsufficient || loading}
-              onClick={handleCreateQuote}
-            >
-              {loading ? "Creating Quotation..." : "Create Quotation"}
-            </Button>
-          )}
+          {/* Disabled rather than hidden once the quotation exists. The
+              bar is where people look for this button, so an empty bar
+              reads as the page having failed to draw it, and nothing then
+              says the quotation was made. */}
+          <Button
+            className="eq-primary"
+            disabled={
+              hasQuotation ||
+              totalAmount === 0 ||
+              isAnyProductInsufficient ||
+              loading
+            }
+            onClick={handleCreateQuote}
+          >
+            {hasQuotation
+              ? "Quotation Created"
+              : loading
+                ? "Creating Quotation..."
+                : "Create Quotation"}
+          </Button>
         </div>
       </div>
       <PendingQuotationsModal
