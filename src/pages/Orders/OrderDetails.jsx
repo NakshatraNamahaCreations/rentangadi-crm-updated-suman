@@ -1020,6 +1020,15 @@ const OrderDetails = () => {
      and neither is any order by an account that may only read. */
   const productsLocked =
     bulkDeleting || readOnly || (order && order.orderStatus === "cancelled");
+
+  /* A warehouse login gets no write controls at all - not greyed ones.
+     A pencil that cannot be pressed still reads as "this is yours to
+     change, and it is broken today", so the add, edit, delete, tick and
+     drag affordances are left out of the markup entirely. The values
+     themselves stay on screen: the warehouse is here to read the order.
+     pdfMode drops them for its own reason, which is why they share a
+     flag rather than each testing both. */
+  const showWriteControls = !pdfMode && !readOnly;
   /**
    * Adds every product picked.
    *
@@ -2161,20 +2170,22 @@ const OrderDetails = () => {
                         <M>₹ {order?.labourecharge ?? 0}</M>
                       </span>
 
-                      <Button
-                        variant="link"
-                        size="sm"
-                        style={{
-                          padding: "0",
-                          height: "20px",
-                          display: "flex",
-                          alignItems: "center",
-                        }}
-                        onClick={() => setIsEditingManpower(true)}
-                        disabled={order?.orderStatus === "cancelled"}
-                      >
-                        <FaEdit style={{ fontSize: "14px" }} />
-                      </Button>
+                      {showWriteControls && (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          style={{
+                            padding: "0",
+                            height: "20px",
+                            display: "flex",
+                            alignItems: "center",
+                          }}
+                          onClick={() => setIsEditingManpower(true)}
+                          disabled={order?.orderStatus === "cancelled"}
+                        >
+                          <FaEdit style={{ fontSize: "14px" }} />
+                        </Button>
+                      )}
                     </>
                   ) : (
                     <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -2228,20 +2239,22 @@ const OrderDetails = () => {
                       <span style={valueStyle}>
                         <M>₹ {order.additionalTransportation ?? 0}</M>
                       </span>
-                      <Button
-                        variant="link"
-                        size="sm"
-                        style={{
-                          padding: "0",
-                          height: "20px",
-                          display: "flex",
-                          alignItems: "center",
-                        }}
-                        onClick={() => setIsEditingTransport(true)}
-                        disabled={order && order.orderStatus === "cancelled"} // ✅ correct placement
-                      >
-                        <FaEdit style={{ fontSize: "14px", margin: "0" }} />
-                      </Button>
+                      {showWriteControls && (
+                        <Button
+                          variant="link"
+                          size="sm"
+                          style={{
+                            padding: "0",
+                            height: "20px",
+                            display: "flex",
+                            alignItems: "center",
+                          }}
+                          onClick={() => setIsEditingTransport(true)}
+                          disabled={order && order.orderStatus === "cancelled"}
+                        >
+                          <FaEdit style={{ fontSize: "14px", margin: "0" }} />
+                        </Button>
+                      )}
                     </>
                   ) : (
                     <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -2368,13 +2381,12 @@ const OrderDetails = () => {
               {readOnly && !pdfMode ? (
                 <span className="od-readonly-note">{READ_ONLY_HINT}</span>
               ) : null}
-              {!pdfMode && (
+              {showWriteControls && (
                 <div>
                   <Button
                     className="eq-primary"
                     onClick={handleShowAdd}
                     disabled={productsLocked}
-                    title={readOnly ? READ_ONLY_HINT : undefined}
                   >
                     <FaPlus />{" "}
                     {addProductLoading ? "Adding Product..." : "Add Product"}
@@ -2397,7 +2409,7 @@ const OrderDetails = () => {
             {/* Dragging is not discoverable on its own, so it is named. The
                 bulk delete sits on the same line and only appears once
                 something is ticked, so the bar is quiet until it is useful. */}
-            {!pdfMode && (
+            {showWriteControls && (
               <div className="qd-tablebar">
                 <div className="qd-reorder-hint">
                   <FaGripVertical />
@@ -2445,7 +2457,7 @@ const OrderDetails = () => {
                   <tr style={{ background: "#f3f6fa" }}>
                     {/* The PDF has neither ticks nor reordering, so neither
                         column is drawn for it. */}
-                    {!pdfMode && (
+                    {showWriteControls && (
                       <th style={{ width: 40 }} className="qd-check-cell">
                         <Form.Check
                           type="checkbox"
@@ -2471,7 +2483,9 @@ const OrderDetails = () => {
                         />
                       </th>
                     )}
-                    {!pdfMode && <th style={{ width: 36 }} aria-label="Reorder" />}
+                    {showWriteControls && (
+                      <th style={{ width: 36 }} aria-label="Reorder" />
+                    )}
                     <th>Slot Date</th>
                     <th>Product Name</th>
                     <th>Colour</th>
@@ -2483,7 +2497,7 @@ const OrderDetails = () => {
                     {/* you have t comment these 2 */}
                     {/* <th>Price/Qty</th> */}
                     {/* <th>Total</th> */}
-                    {!pdfMode && <th>Action</th>}
+                    {showWriteControls && <th>Action</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -2521,7 +2535,9 @@ const OrderDetails = () => {
                     return (
                       <tr
                         key={idx}
-                        draggable={!pdfMode && !savingOrder && editIdx === null}
+                        draggable={
+                          showWriteControls && !savingOrder && editIdx === null
+                        }
                         onDragStart={(e) => {
                           setDragFrom(idx);
                           e.dataTransfer.effectAllowed = "move";
@@ -2553,7 +2569,7 @@ const OrderDetails = () => {
                             : "")
                         }
                       >
-                        {!pdfMode && (
+                        {showWriteControls && (
                           <td className="qd-check-cell">
                             <Form.Check
                               type="checkbox"
@@ -2568,7 +2584,7 @@ const OrderDetails = () => {
                             />
                           </td>
                         )}
-                        {!pdfMode && (
+                        {showWriteControls && (
                           <td className="qd-handle-cell" title="Drag to reorder">
                             <span className="qd-handle" aria-hidden="true">
                               <FaGripVertical />
@@ -2799,7 +2815,7 @@ const OrderDetails = () => {
                         {/* <td><M>₹{(prod.productPrice)}</M></td> */}
                         {/* <td><M>₹{prod.productTotal}</M></td> */}
                         {/* {(idx === 0) && console.log(`prod.total * days: ${prod.total * days} prod.productName: ${prod.productName}prod.total: ${prod.total}`)} */}
-                        {!pdfMode && (
+                        {showWriteControls && (
                           <td>
                             {editIdx === idx ? (
                               <>
@@ -2917,16 +2933,17 @@ const OrderDetails = () => {
                 >
                   Pay Amount
                 </Button> */}
-                <BusyButton
-                  variant="danger"
-                  size="sm"
-                  className="ml-auto od-cancel"
-                  onClick={handleCancelOrder}
-                  disabled={readOnly || (order && order.orderStatus === "cancelled")}
-                  title={readOnly ? READ_ONLY_HINT : undefined}
-                >
-                  <FaBan /> Cancel Order
-                </BusyButton>
+                {!readOnly && (
+                  <BusyButton
+                    variant="danger"
+                    size="sm"
+                    className="ml-auto od-cancel"
+                    onClick={handleCancelOrder}
+                    disabled={order && order.orderStatus === "cancelled"}
+                  >
+                    <FaBan /> Cancel Order
+                  </BusyButton>
+                )}
               </div>
             )}
 

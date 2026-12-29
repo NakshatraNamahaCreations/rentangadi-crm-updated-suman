@@ -12,7 +12,6 @@ import {
   Table,
   Modal,
   Spinner,
-  Alert,
   Dropdown,
 } from "react-bootstrap";
 import {
@@ -29,7 +28,6 @@ import {
   FaArrowLeft,
   FaMapMarkerAlt,
   FaCubes,
-  FaWarehouse,
   FaFileInvoiceDollar,
   FaCalculator,
   FaEllipsisH,
@@ -116,16 +114,9 @@ const EnquiryDetails = () => {
   const [inchargeName, setInchargeName] = useState("");
   const [inchargePhone, setInchargePhone] = useState("");
 
-  // ✅ Inventory table states (Under Quotation)
-  const [inventoryRows, setInventoryRows] = useState([]);
-  const [inventoryLoading, setInventoryLoading] = useState(false);
   /* The stock row whose quotation breakdown is open, or null. */
   const [underQuotationsRow, setUnderQuotationsRow] = useState(null);
   const [blockedOrdersRow, setBlockedOrdersRow] = useState(null);
-  /* The inventory card is further down the same page now, so "Check
-     inventory" scrolls to it instead of switching to a tab. */
-  const inventoryRef = useRef(null);
-  const [inventoryError, setInventoryError] = useState("");
 
   const gstOptions = [
     { value: "0", label: "0%" },
@@ -171,11 +162,12 @@ const EnquiryDetails = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enquiry]);
 
-  // ✅ Inventory filter call (also used to render Under Quotation table)
+  /* Stock for the enquiry's own window. It filled two tables - the
+     confirm list above and a second Inventory card lower down - which
+     showed the same products twice. The card is gone; this still runs,
+     because the confirm list is what reads filteredProducts. */
   const fetchFilteredInventory = async () => {
     try {
-      setInventoryLoading(true);
-      setInventoryError("");
 
       const response = await axios.get(`${ApiURL}/inventory/filter`, {
         params: {
@@ -201,18 +193,10 @@ const EnquiryDetails = () => {
           );
       }
 
-      setFilteredProducts(stockRows); // ✅ your confirm section uses this
-      setInventoryRows(stockRows); // ✅ inventory table uses this
+      setFilteredProducts(stockRows);
     } catch (error) {
       console.error("Error fetching inventory:", error);
-      setInventoryError(
-        error?.response?.data?.message ||
-        "Failed to fetch inventory. Please try again."
-      );
       setFilteredProducts([]);
-      setInventoryRows([]);
-    } finally {
-      setInventoryLoading(false);
     }
   };
 
@@ -820,24 +804,6 @@ const EnquiryDetails = () => {
               </Dropdown.Item>
             ) : null}
             <Dropdown.Divider />
-            {/* The inventory card is on the page now, so this scrolls to it.
-                The products view has to be the one showing first - the other
-                panels are display:none, and an element inside one has no
-                position to scroll to - and the scroll waits a frame for that
-                switch to land. */}
-            <Dropdown.Item
-              onClick={() => {
-                setTab("products");
-                requestAnimationFrame(() =>
-                  inventoryRef.current?.scrollIntoView({
-                    behavior: "smooth",
-                    block: "center",
-                  })
-                );
-              }}
-            >
-              <FaWarehouse className="me-2" /> Check inventory
-            </Dropdown.Item>
             {enquiry?.status === "sent" ? (
               <Dropdown.Item onClick={() => setTab("quotation")}>
                 <FaFileInvoiceDollar className="me-2" /> View quotation
@@ -1182,10 +1148,49 @@ const EnquiryDetails = () => {
                       Number(p.availableStock || 0) > 0 &&
                       orderQty <= Number(p.availableStock || 0);
 
+                    /* The row's own name first: that is what this table
+                       showed before the picture was added, and nothing
+                       about adding one should change the words. */
+                    const productName =
+                      p.productName || getProductNameById(p.productId);
+                    const productIcon = getProductIconById(p.productId);
+
                     return (
                       <tr key={p.productId}>
                         <td>{idx + 1}</td>
-                        <td>{p.productName}</td>
+
+                        {/* Name with its picture. The row is about picking
+                            the right product out of a list of near
+                            identical names - "Black Velvet Sofa (1 seater)"
+                            against "(2 Seater)" against "(3 Seater)" - and
+                            the picture settles that faster than the words
+                            do. The Inventory card used to carry it; this
+                            is where it is useful. */}
+                        <td>
+                          <div className="inv-prod">
+                            {productIcon ? (
+                              <img
+                                src={productIcon}
+                                alt={productName}
+                                className="inv-prod__icon"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
+                            ) : (
+                              <div
+                                className="inv-prod__icon inv-prod__icon--none"
+                                title="No image"
+                              >
+                                {String(productName || "P")
+                                  .slice(0, 1)
+                                  .toUpperCase()}
+                              </div>
+                            )}
+                            <span className="inv-prod__name">{productName}</span>
+                          </div>
+                        </td>
+
                         <td>{orderQty}</td>
                         <td>{p.availableStock}</td>
 
@@ -1317,162 +1322,6 @@ const EnquiryDetails = () => {
             </Card>
           </div>
 
-      {/**
-       * Inventory, on the page rather than behind a tab, and across the full
-       * width rather than inside the right-hand column.
-       *
-       * It was a third tab, which meant the stock position of the very
-       * products listed above it was one click away and easy to miss.
-       * Nothing extra is fetched to show it here: /inventory/filter is
-       * called once when the enquiry loads and already fills both this
-       * table and the confirm table above, so this is the same data that
-       * was already in the page, now visible without hunting for it.
-       *
-       * In the column it had about half the page to work with, which wrapped
-       * "Luxe Golden Chair (Rani Pink, Baby Pink & White)" over seven lines
-       * while the left column beside it stood empty. Kept on `display` rather
-       * than unmounted so `inventoryRef` stays scrollable.
-       */}
-      <div
-        ref={inventoryRef}
-        style={{ display: tab === "products" ? "block" : "none" }}
-      >
-        <Card className="shadow-sm mb-4" style={{ borderRadius: 14 }}>
-          <Card.Body>
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <div className="d-flex align-items-center gap-2">
-                <FaBoxOpen />
-                <h5 style={{ margin: 0, fontWeight: 800 }}>Inventory</h5>
-              </div>
-
-              <BusyButton
-                size="sm"
-                variant="outline-secondary"
-                onClick={fetchFilteredInventory}
-                disabled={inventoryLoading}
-              >
-                {inventoryLoading ? "Refreshing..." : "Refresh"}
-              </BusyButton>
-            </div>
-
-            {inventoryError ? (
-              <Alert variant="danger" className="mb-2">
-                {inventoryError}
-              </Alert>
-            ) : null}
-
-            {inventoryLoading ? (
-              <div className="py-4 text-center">
-                <Spinner animation="border" size="sm" />{" "}
-                <span className="ms-2">Loading inventory...</span>
-              </div>
-            ) : (
-              <Table bordered hover responsive size="sm" className="enq-inv">
-                <thead className="table-light">
-                  <tr>
-                    <th style={{ width: 52 }}>#</th>
-                    <th>Product</th>
-                    <th className="enq-inv__num">Available Stock</th>
-                    <th className="enq-inv__num">Blocked</th>
-                    <th className="enq-inv__num">Under Quotations</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {inventoryRows?.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="text-center text-muted">
-                        No inventory data found.
-                      </td>
-                    </tr>
-                  ) : (
-                    inventoryRows.map((row, idx) => {
-                      const iconFile = getProductIconById(row.productId);
-                      const iconUrl = iconFile ? `${iconFile}` : "";
-                      const name = getProductNameById(row.productId, row.productName);
-
-                      return (
-                        <tr key={`${row.productId}-${idx}`}>
-                          <td>{idx + 1}</td>
-
-                          {/* Icon and name in one cell. The icon had a column
-                              90px wide to itself while the name, in a column
-                              of its own, wrapped a word per line. */}
-                          <td>
-                            <div className="inv-prod">
-                              {iconUrl ? (
-                                <img
-                                  src={iconUrl}
-                                  alt={name}
-                                  className="inv-prod__icon"
-                                  onError={(e) => {
-                                    e.currentTarget.style.display = "none";
-                                  }}
-                                />
-                              ) : (
-                                <div
-                                  className="inv-prod__icon inv-prod__icon--none"
-                                  title="No Icon"
-                                >
-                                  {String(name || "P").slice(0, 1).toUpperCase()}
-                                </div>
-                              )}
-                              <span className="inv-prod__name">{name}</span>
-                            </div>
-                          </td>
-
-                          <td className="enq-inv__num">{row.availableStock}</td>
-
-                          <td className="enq-inv__num">
-                            {Number(row.reservedStock) > 0 ? (
-                              <button
-                                type="button"
-                                className="uq-link"
-                                title="See which orders are holding this product"
-                                onClick={() => setBlockedOrdersRow(row)}
-                              >
-                                {row.reservedStock}
-                              </button>
-                            ) : (
-                              <span className="uq-plain">0</span>
-                            )}
-                          </td>
-
-                          <td
-                            className="enq-inv__num"
-                            style={
-                              row.availableStock < row.pendingQuotationQty
-                                ? { color: "#D97706", fontWeight: 700 }
-                                : {}
-                            }
-                          >
-                            {Number(row.pendingQuotationQty) > 0 ? (
-                              <button
-                                type="button"
-                                className={
-                                  "uq-link" +
-                                  (row.availableStock < row.pendingQuotationQty
-                                    ? " is-over"
-                                    : "")
-                                }
-                                title="See which quotations hold this product"
-                                onClick={() => setUnderQuotationsRow(row)}
-                              >
-                                {row.pendingQuotationQty}
-                              </button>
-                            ) : (
-                              <span className="uq-plain">0</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </Table>
-            )}
-          </Card.Body>
-        </Card>
-      </div>
 
 
       {/* ---- Summary + status: full width, so a short tab panel above

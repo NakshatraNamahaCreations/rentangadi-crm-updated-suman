@@ -13,6 +13,12 @@ const AdminManagement = () => {
   // ✅ delete states
   const [deletingId, setDeletingId] = useState(null);
 
+  /* Which admin the form is editing, or null when it is creating one.
+     The two share a form because the fields are the same bar the
+     password, and keeping one form means the permission list cannot
+     drift between the screen that sets it and the screen that fixes it. */
+  const [editingId, setEditingId] = useState(null);
+
   // ✅ current logged in email
   const currentUserEmail = useMemo(() => {
     try {
@@ -145,28 +151,74 @@ const AdminManagement = () => {
         settings: Boolean(formData.permissions.settings),
       };
 
-      const payload =
+      const permissions =
         formData.role === "superAdmin"
-          ? { ...formData, permissions: makeAllPermissionsTrue(cleanedPermissions) }
-          : { ...formData, permissions: cleanedPermissions };
+          ? makeAllPermissionsTrue(cleanedPermissions)
+          : cleanedPermissions;
 
-      await axios.post(`${ApiURL}/adminSignUp`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      if (editingId) {
+        /* Role and pages only. The email is the login and the password is
+           the admin's own, so neither is touched from here - changing them
+           is a different job with different consequences. */
+        await axios.put(
+          `${ApiURL}/admins/permissions/${editingId}`,
+          { role: formData.role, permissions },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else {
+        await axios.post(
+          `${ApiURL}/adminSignUp`,
+          { ...formData, permissions },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      }
 
-      setFormData({
-        email: "",
-        password: "",
-        role: "admin",
-        permissions: { ...defaultPermissions },
-      });
-
-      setShowForm(false);
+      closeForm();
       fetchAdmins();
     } catch (error) {
       alert(error.response?.data?.error || "Something went wrong");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const resetForm = () => {
+    setFormData({
+      email: "",
+      password: "",
+      role: "admin",
+      permissions: { ...defaultPermissions },
+    });
+    setEditingId(null);
+  };
+
+  const openCreate = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const closeForm = () => {
+    resetForm();
+    setShowForm(false);
+  };
+
+  /* The list already carries the role and the ticks - adminsList returns
+     everything but the password - so the form fills from the row rather
+     than making a second trip for what is on screen. Merged over the
+     defaults so a page added to the model since this account was made
+     shows as off instead of blank. */
+  const openEdit = (admin) => {
+    try {
+      setFormData({
+        email: admin.email || "",
+        password: "",
+        role: admin.role || "admin",
+        permissions: { ...defaultPermissions, ...(admin.permissions || {}) },
+      });
+      setEditingId(admin._id);
+      setShowForm(true);
+    } catch (err) {
+      console.error("openEdit error:", err);
     }
   };
 
@@ -256,8 +308,17 @@ const AdminManagement = () => {
   return (
     <div className="container mt-4">
       <div className="d-flex justify-content-between align-items-center mb-4">
-        <h4 className="fw-bold">Admin Management</h4>
-        <button className="btn btn-dark" onClick={() => setShowForm(!showForm)}>
+        <h4 className="fw-bold">
+          {showForm
+            ? editingId
+              ? "Edit Admin"
+              : "Create Admin"
+            : "Admin Management"}
+        </h4>
+        <button
+          className="btn btn-dark"
+          onClick={showForm ? closeForm : openCreate}
+        >
           {showForm ? "Back to List" : "Create Admin"}
         </button>
       </div>
@@ -275,21 +336,29 @@ const AdminManagement = () => {
                 onChange={handleChange}
                 required
                 autoComplete="off"
+                disabled={Boolean(editingId)}
               />
+              {editingId ? (
+                <div className="form-text">
+                  The email is the login and cannot be changed here.
+                </div>
+              ) : null}
             </div>
 
-            <div className="mb-3">
-              <label className="form-label">Password</label>
-              <input
-                type="password"
-                className="form-control"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                autoComplete="new-password"
-              />
-            </div>
+            {!editingId && (
+              <div className="mb-3">
+                <label className="form-label">Password</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  required
+                  autoComplete="new-password"
+                />
+              </div>
+            )}
 
             <div className="mb-3">
               <label className="form-label">Role</label>
@@ -329,7 +398,11 @@ const AdminManagement = () => {
             </div>
 
             <button type="submit" className="btn btn-success" disabled={saving}>
-              {saving ? "Saving..." : "Save Admin"}
+              {saving
+                ? "Saving..."
+                : editingId
+                  ? "Update Admin"
+                  : "Save Admin"}
             </button>
           </form>
         </div>
@@ -342,7 +415,7 @@ const AdminManagement = () => {
                   <th>#</th>
                   <th>Email</th>
                   <th>Role</th>
-                  <th style={{ width: 140 }}>Action</th>
+                  <th style={{ width: 190 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -365,13 +438,21 @@ const AdminManagement = () => {
                         </td>
                         <td>
                           {showDelete ? (
-                            <button
-                              className="btn btn-sm btn-danger"
-                              onClick={() => handleDeleteAdmin(admin)}
-                              disabled={deletingId === admin._id}
-                            >
-                              {deletingId === admin._id ? "Deleting..." : "Delete"}
-                            </button>
+                            <div className="d-flex gap-2">
+                              <button
+                                className="btn btn-sm btn-outline-primary"
+                                onClick={() => openEdit(admin)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="btn btn-sm btn-danger"
+                                onClick={() => handleDeleteAdmin(admin)}
+                                disabled={deletingId === admin._id}
+                              >
+                                {deletingId === admin._id ? "Deleting..." : "Delete"}
+                              </button>
+                            </div>
                           ) : (
                             <span className="text-muted">—</span>
                           )}
